@@ -198,7 +198,7 @@ impl App {
         match row.kind {
             RowKind::Dir { .. } if click.on_arrow => self.tree.toggle(&row.path),
             RowKind::Dir { .. } => self.open_dir(ctx, &row.path, false),
-            RowKind::File => self.show_file(ctx, &row.path, true),
+            RowKind::File => self.show_file(ctx, &row.path, false),
         }
     }
 }

@@ -9,8 +9,8 @@ Archives (`.dat`, `.zip`, `.7z`) are browsed like folders, and files are played 
 
 | Format | Content | Support |
 |---|---|---|
-| ACM | Interplay audio: Fallout 1/2 music, sounds and speech (also the `WAVC` variant) | play, convert |
-| MVE | Interplay MVE video, 8-bit (Fallout cut-scenes), with its PCM / DPCM sound | play, convert |
+| ACM | Interplay audio: Fallout 1/2 music, sounds and speech (also the `WAVC` variant) | play, convert, **write** (stereo for music, mono or "fake stereo" for speech) |
+| MVE | Interplay MVE video, 8-bit (Fallout cut-scenes), with its PCM / DPCM sound | play, convert, **write** (lossless, in the format read by Fallout 2 CE) |
 | BIK | Bink 1 video (Arcanum, Temple of Elemental Evil), revisions f, g, h, i and k, with its audio (DCT and RDFT) | play, convert |
 | MP3 | Arcanum / ToEE speech and music | play, convert |
 | WAV | PCM 8, 16, 24 and 32-bit, 32-bit float | play, convert |
@@ -18,6 +18,14 @@ Archives (`.dat`, `.zip`, `.7z`) are browsed like folders, and files are played 
 Not supported: 16-bit MVE, Bink revision `b`, Bink 2, `.SVE` subtitles.
 
 Notes:
+
+* **Writing ACM / MVE** (File → *Convert…*): ported from the `MediaTools` encoders. ACM uses the original transform (level 7,
+  30 dB SNR). *Fake stereo* writes a mono sound with a 2-channel header, like Fallout's own speech files. MVE keeps every
+  image exactly (copies, motion, block patterns, frames split over several chunks), one palette per image (entries 1 to 254;
+  an image of a few more colors has its closest colors merged), identical images carry no video data, and the sound is
+  re-encoded as 22050 Hz DPCM.
+* **View menu**: *Auto-play video / audio* start playback when a file is shown; *Show compatible videos / audio* list the
+  video (MVE, BIK) and audio (ACM, WAV, MP3) files in the tree.
 
 * **ACM channels.** The channel count in the header of Fallout's ACM files is not reliable (sounds and speech say
   "stereo" but are mono). *Automatic* mode (Navigation → *ACM channels*) plays a file as stereo when it lies in a `music`

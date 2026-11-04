@@ -66,6 +66,12 @@ pub struct Settings {
     pub line_color: [u8; 3],
     /// Barre de lecture (lecture / arrêt / position) affichée pour les fichiers audio.
     pub show_transport: bool,
+    /// Lecture automatique à l'ouverture d'un fichier vidéo / audio.
+    pub auto_video: bool,
+    pub auto_audio: bool,
+    /// Fichiers vidéo / audio compatibles listés dans l'arborescence.
+    pub show_videos: bool,
+    pub show_audio: bool,
     /// Clic droit sur la zone d'affichage : menu contextuel (convertir le fichier).
     pub canvas_menu: bool,
     /// Réglages de la fenêtre « Convertir le fichier ».
@@ -92,6 +98,10 @@ impl Default for Settings {
             wave_color: [90, 190, 120],
             line_color: [90, 190, 120],
             show_transport: true,
+            auto_video: true,
+            auto_audio: true,
+            show_videos: true,
+            show_audio: true,
             canvas_menu: true,
             conv: ConvSettings::default(),
         }
@@ -239,6 +249,8 @@ impl App {
         cc.egui_ctx.set_theme(app.settings.theme.preference());
         app.tree.sort = app.settings.sort;
         app.tree.descending = app.settings.sort_desc;
+        app.tree.show_audio = app.settings.show_audio;
+        app.tree.show_video = app.settings.show_videos;
         match initial {
             Some(p) => app.open_path(&cc.egui_ctx, &p, true),
             None => {
@@ -331,6 +343,8 @@ impl App {
     pub fn apply_view_options(&mut self) {
         self.tree.sort = self.settings.sort;
         self.tree.descending = self.settings.sort_desc;
+        self.tree.show_audio = self.settings.show_audio;
+        self.tree.show_video = self.settings.show_videos;
         self.tree.filter = self.file_filter.clone();
         self.tree.rebuild();
         if let Some(dir) = self.tree.selected_dir.clone() {
@@ -415,7 +429,8 @@ impl App {
                     self.pan = Vec2::ZERO;
                     self.loaded = Some(l);
                     self.update_video(ctx, true);
-                    if play {
+                    let auto = self.loaded.as_ref().is_some_and(|l| if l.video.is_some() { self.settings.auto_video } else { self.settings.auto_audio });
+                    if play || auto {
                         self.play();
                     }
                 }

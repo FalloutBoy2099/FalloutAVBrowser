@@ -26,7 +26,13 @@ pub enum Target {
     Mp3,
     Ogg,
     Flac,
+    /// ACM (Fallout) : stéréo (musique), mono ou « fausse stéréo » (voix : en-tête à 2 canaux, son mono).
+    AcmStereo,
+    AcmMono,
+    AcmFake,
     Video,
+    /// Vidéo MVE (Fallout), encodée par `mve_enc`.
+    Mve,
     FramePng,
     Sequence,
     Original,
@@ -42,6 +48,10 @@ impl Target {
             Target::Mp3 => "@MP3",
             Target::Ogg => "@OGG Vorbis",
             Target::Flac => "@FLAC",
+            Target::AcmStereo => "c.t_acm_stereo",
+            Target::AcmMono => "c.t_acm_mono",
+            Target::AcmFake => "c.t_acm_fake",
+            Target::Mve => "c.t_mve",
             Target::Video => "c.t_video",
             Target::FramePng => "c.t_frame",
             Target::Sequence => "c.t_sequence",
@@ -50,7 +60,11 @@ impl Target {
     }
 
     pub fn is_audio(self) -> bool {
-        matches!(self, Target::Wav16 | Target::Wav8 | Target::WavF32 | Target::Raw16 | Target::Mp3 | Target::Ogg | Target::Flac)
+        matches!(self, Target::Wav16 | Target::Wav8 | Target::WavF32 | Target::Raw16 | Target::Mp3 | Target::Ogg | Target::Flac | Target::AcmStereo | Target::AcmMono | Target::AcmFake)
+    }
+
+    pub fn is_acm(self) -> bool {
+        matches!(self, Target::AcmStereo | Target::AcmMono | Target::AcmFake)
     }
 
     pub fn needs_ffmpeg(self) -> bool {
@@ -62,6 +76,8 @@ impl Target {
             Target::Mp3 => "mp3".to_string(),
             Target::Ogg => "ogg".to_string(),
             Target::Flac => "flac".to_string(),
+            Target::AcmStereo | Target::AcmMono | Target::AcmFake => "acm".to_string(),
+            Target::Mve => "mve".to_string(),
             Target::Video => s.container.ext().to_string(),
             Target::Wav16 | Target::Wav8 | Target::WavF32 => "wav".to_string(),
             Target::Raw16 => "raw".to_string(),
@@ -229,10 +245,10 @@ impl Source {
     pub fn targets(&self) -> Vec<Target> {
         let mut v = Vec::new();
         if self.pcm.is_some() {
-            v.extend([Target::Wav16, Target::Wav8, Target::WavF32, Target::Raw16, Target::Mp3, Target::Ogg, Target::Flac]);
+            v.extend([Target::Wav16, Target::Wav8, Target::WavF32, Target::Raw16, Target::Mp3, Target::Ogg, Target::Flac, Target::AcmStereo, Target::AcmMono, Target::AcmFake]);
         }
         if self.video.is_some() {
-            v.extend([Target::Video, Target::FramePng, Target::Sequence]);
+            v.extend([Target::Video, Target::Mve, Target::FramePng, Target::Sequence]);
         }
         v.push(Target::Original);
         v
@@ -339,17 +355,18 @@ impl ConvertUi {
         match self.s.target {
             t if t.is_audio() => {
                 let Some(p) = &src.pcm else { return String::new() };
-                let (_, ch, rate, frames) = audio_plan(p, &self.s, self.start, self.end);
+                let (_, ch, rate, frames) = audio_plan(p, &acm_forced(&self.s), self.start, self.end);
                 let secs = frames as f64 / rate.max(1) as f64;
                 let bytes = match t {
                     Target::Mp3 | Target::Ogg => (secs * self.s.kbps as f64 * 125.0) as usize,
                     Target::Flac => frames * ch as usize,
+                    Target::AcmStereo | Target::AcmMono | Target::AcmFake => frames * ch as usize / 2,
                     Target::Wav8 => frames * ch as usize + 44,
                     Target::WavF32 => frames * ch as usize * 4 + 44,
                     Target::Raw16 => frames * ch as usize * 2,
                     _ => frames * ch as usize * 2 + 44,
                 };
-                let approx = if matches!(t, Target::Mp3 | Target::Ogg | Target::Flac) { "≈ " } else { "" };
+                let approx = if matches!(t, Target::Mp3 | Target::Ogg | Target::Flac) || t.is_acm() { "≈ " } else { "" };
                 format!("{} Hz · {} · {:.1} s · {}", rate, if ch == 1 { tr("av.mono") } else { tr("av.stereo") }, secs, format!("{approx}{}", human_size(bytes)))
             }
             Target::FramePng => i18n::trf("c.est_files", &[("n", "1".to_string())]),
@@ -466,6 +483,7 @@ impl ConvertUi {
                                 }
                             });
                         ui.end_row();
+                        if !self.s.target.is_acm() {
                         ui.label(tr("av.channels"));
                         egui::ComboBox::from_id_salt("conv_channels")
                             .selected_text(match self.s.channels {
@@ -479,6 +497,7 @@ impl ConvertUi {
                                 ui.selectable_value(&mut self.s.channels, 2, tr("av.stereo"));
                             });
                         ui.end_row();
+                        }
                         ui.label(tr("c.range"));
                         ui.horizontal(|ui| {
                             ui.label(tr("c.from"));
@@ -578,6 +597,17 @@ impl ConvertUi {
     }
 }
 
+/// Réglages pour un ACM : les canaux sont imposés par le format choisi (stéréo = 2, mono et fausse stéréo = 1).
+fn acm_forced_for(s: &ConvSettings, t: Target) -> ConvSettings {
+    let mut s = s.clone();
+    s.channels = if t == Target::AcmStereo { 2 } else { 1 };
+    s
+}
+
+fn acm_forced(s: &ConvSettings) -> ConvSettings {
+    if s.target.is_acm() { acm_forced_for(s, s.target) } else { s.clone() }
+}
+
 fn dialog_name_ok(name: &str) -> bool {
     crate::fileops::validate_name(name).is_ok()
 }
@@ -653,6 +683,24 @@ pub fn run(job: Job, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBoo
         }
         Target::Video => {
             written.push(encode_video(&job, &ext, done, total, cancel)?);
+        }
+        Target::Mve => {
+            let v = job.source.video.clone().ok_or_else(|| anyhow!("pas de vidéo"))?;
+            let dest = crate::fileops::free_path(&job.out_dir, &format!("{}.{ext}", job.name));
+            crate::mve_enc::encode_to_file(&v, job.source.pcm.as_ref(), &dest, done, total, cancel)?;
+            written.push(dest);
+        }
+        t if t.is_acm() => {
+            let p = job.source.pcm.as_ref().ok_or_else(|| anyhow!("pas d'audio"))?;
+            total.store(1, Ordering::Relaxed);
+            let (samples, ch, rate) = process_audio(p, &acm_forced_for(&job.s, t), job.start, job.end);
+            if samples.is_empty() {
+                bail!("{}", tr("c.empty"));
+            }
+            let header = if t == Target::AcmFake { 2 } else { ch };
+            let bytes = crate::acm_enc::encode(&samples, rate, ch, header, &|| cancel.load(Ordering::Relaxed))?;
+            written.push(write_unique(&job.out_dir, &format!("{}.{ext}", job.name), &bytes)?);
+            done.store(1, Ordering::Relaxed);
         }
         t if t.is_audio() => {
             let p = job.source.pcm.as_ref().ok_or_else(|| anyhow!("pas d'audio"))?;

@@ -23,10 +23,10 @@ pub enum SortKey {
 }
 
 /// Fichiers filtrés (sous-chaîne du nom, sans tenir compte de la casse) puis triés ; l'ordre « naturel » (`img2` avant `img10`) départage.
-pub fn ordered_files<'a>(files: &'a [FileEntry], sort: SortKey, descending: bool, filter: &str) -> Vec<&'a FileEntry> {
+pub fn ordered_files<'a>(files: &'a [FileEntry], sort: SortKey, descending: bool, filter: &str, show: (bool, bool)) -> Vec<&'a FileEntry> {
     let f = filter.trim().to_lowercase();
     let ext = |e: &FileEntry| Path::new(&e.name).extension().map(|x| x.to_string_lossy().to_lowercase()).unwrap_or_default();
-    let mut v: Vec<&FileEntry> = files.iter().filter(|e| f.is_empty() || e.name.to_lowercase().contains(&f)).collect();
+    let mut v: Vec<&FileEntry> = files.iter().filter(|e| crate::model::is_shown(Path::new(&e.name), show.0, show.1) && (f.is_empty() || e.name.to_lowercase().contains(&f))).collect();
     let dir = |o: Ordering| if descending { o.reverse() } else { o };
     match sort {
         SortKey::Name => v.sort_by(|a, b| dir(natural_cmp(&a.name, &b.name))),
@@ -78,6 +78,9 @@ pub struct Tree {
     pub descending: bool,
     /// Filtre sur les noms de fichiers du dossier courant (vide : tous).
     pub filter: String,
+    /// Afficher les fichiers audio / vidéo compatibles.
+    pub show_audio: bool,
+    pub show_video: bool,
     /// Incrémenté à chaque reconstruction des lignes (permet de ne recalculer la largeur du contenu que si elles changent).
     pub rev: u64,
 }
@@ -275,7 +278,7 @@ impl Tree {
             })
             .collect();
 
-        let mut t = Tree { roots, rows: Vec::new(), selected_dir: None, sort: SortKey::Name, descending: false, filter: String::new(), rev: 0 };
+        let mut t = Tree { roots, rows: Vec::new(), selected_dir: None, sort: SortKey::Name, descending: false, filter: String::new(), show_audio: true, show_video: true, rev: 0 };
         t.rebuild();
         t
     }
@@ -361,28 +364,28 @@ impl Tree {
     }
 
     pub fn files_of(&self, dir: &Path) -> Vec<PathBuf> {
-        Self::find(&self.roots, dir).map(|n| ordered_files(&n.files, self.sort, self.descending, &self.filter).iter().map(|f| f.path.clone()).collect()).unwrap_or_default()
+        Self::find(&self.roots, dir).map(|n| ordered_files(&n.files, self.sort, self.descending, &self.filter, (self.show_audio, self.show_video)).iter().map(|f| f.path.clone()).collect()).unwrap_or_default()
     }
 
     pub fn rebuild(&mut self) {
         let mut rows = Vec::new();
         let sel = self.selected_dir.clone();
-        let (sort, desc, filter) = (self.sort, self.descending, self.filter.clone());
-        fn walk(n: &DirNode, depth: usize, sel: &Option<PathBuf>, rows: &mut Vec<Row>, view: (SortKey, bool, &str)) {
+        let (sort, desc, filter, show) = (self.sort, self.descending, self.filter.clone(), (self.show_audio, self.show_video));
+        fn walk(n: &DirNode, depth: usize, sel: &Option<PathBuf>, rows: &mut Vec<Row>, view: (SortKey, bool, &str, (bool, bool))) {
             rows.push(Row { archive: n.archive, depth, kind: RowKind::Dir { expanded: n.expanded }, path: n.path.clone(), name: n.name.clone() });
             if n.expanded {
                 for c in &n.children {
                     walk(c, depth + 1, sel, rows, view);
                 }
                 if sel.as_deref() == Some(n.path.as_path()) {
-                    for f in ordered_files(&n.files, view.0, view.1, view.2) {
+                    for f in ordered_files(&n.files, view.0, view.1, view.2, view.3) {
                         rows.push(Row { archive: false, depth: depth + 1, kind: RowKind::File, path: f.path.clone(), name: f.name.clone() });
                     }
                 }
             }
         }
         for r in &self.roots {
-            walk(r, 0, &sel, &mut rows, (sort, desc, &filter));
+            walk(r, 0, &sel, &mut rows, (sort, desc, &filter, show));
         }
         self.rows = rows;
         self.rev += 1;

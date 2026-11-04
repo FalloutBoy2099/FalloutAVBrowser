@@ -27,6 +27,17 @@ pub fn kind_of(p: &Path) -> Option<Kind> {
     }
 }
 
+impl Kind {
+    pub fn is_video(self) -> bool {
+        matches!(self, Kind::Mve | Kind::Bik)
+    }
+}
+
+/// Fichier à lister selon les options d'affichage (audio, vidéo).
+pub fn is_shown(p: &Path, audio: bool, video: bool) -> bool {
+    kind_of(p).is_some_and(|k| if k.is_video() { video } else { audio })
+}
+
 pub fn is_supported(p: &Path) -> bool {
     kind_of(p).is_some()
 }

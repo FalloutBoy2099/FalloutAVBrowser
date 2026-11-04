@@ -3,6 +3,7 @@
 #![allow(clippy::needless_range_loop, clippy::too_many_arguments)]
 
 pub mod acm;
+pub mod acm_enc;
 pub mod app;
 pub mod assoc;
 pub mod audio;
@@ -24,6 +25,7 @@ pub mod png;
 pub mod props;
 pub mod mp3;
 pub mod mve;
+pub mod mve_enc;
 pub mod opener;
 pub mod tree;
 pub mod ui;
