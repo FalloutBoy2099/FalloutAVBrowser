@@ -24,6 +24,35 @@ const SHOWN_START: u16 = 1;
 const SHOWN_COUNT: u16 = 254;
 pub const AUDIO_RATE: u32 = 22050;
 
+/// Profil de compression. Sans objectif de taille, « Défaut » et « Haute qualité » codent sans perte (comme MediaTools) ;
+/// « Ancien » ne cherche aucun mouvement (plus rapide, fichiers plus gros).
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
+pub enum Profile {
+    #[default]
+    Default,
+    HighQuality,
+    Old,
+}
+
+impl Profile {
+    pub const ALL: [Profile; 3] = [Profile::Default, Profile::HighQuality, Profile::Old];
+
+    pub fn label_key(self) -> &'static str {
+        match self {
+            Profile::Default => "c.mve_prof_default",
+            Profile::HighQuality => "c.mve_prof_hq",
+            Profile::Old => "c.mve_prof_old",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Default)]
+pub struct Options {
+    pub profile: Profile,
+    /// Tramage Floyd-Steinberg quand l'image doit être quantifiée (plus de couleurs que la palette).
+    pub dither: bool,
+}
+
 // Opcodes de blocs (nibbles de la carte de décodage).
 const COPY_PREV: u8 = 0x0;
 const COPY_PREV2: u8 = 0x1;
@@ -652,11 +681,12 @@ struct Enc {
     h: usize,
     moves_pic: Vec<(u8, i32, i32)>,
     moves_old: Vec<(u8, i32, i32)>,
+    allow_motion: bool,
 }
 
 impl Enc {
     fn new(w: usize, h: usize) -> Enc {
-        Enc { w, h, moves_pic: move_table(true), moves_old: move_table(false) }
+        Enc { w, h, moves_pic: move_table(true), moves_old: move_table(false), allow_motion: true }
     }
 
     fn move_in_page(&self, f: &[u8], source: &[u8], moves: &[(u8, i32, i32)], op: u8, bx: usize, by: usize, ops: &mut Vec<u8>, out: &mut Vec<u8>) -> bool {
@@ -691,6 +721,10 @@ impl Enc {
         if let Some((op, d)) = p_solid(f, w, bx, by) {
             ops.push(op);
             out.extend(d);
+            return;
+        }
+        if !self.allow_motion {
+            encode_content(f, w, bx, by, ops, out);
             return;
         }
         // Mouvements : du plus économe (1 octet) au plus coûteux (2 octets).
@@ -1004,7 +1038,7 @@ impl PalState {
     }
 
     /// Image indexée et, si la palette a changé, la nouvelle palette.
-    fn map(&mut self, px: &[u32]) -> (Vec<u8>, Option<Vec<Rgb>>) {
+    fn map(&mut self, px: &[u32], w: usize, dither: bool) -> (Vec<u8>, Option<Vec<Rgb>>) {
         self.gen_id += 1;
         // Couleurs de l'image (à 6 bits) avec leur nombre ; au-delà de 288, la palette commune prend le relais.
         let mut colors: Vec<(u32, u64)> = Vec::new();
@@ -1096,21 +1130,47 @@ impl PalState {
             self.matcher = Matcher::new(self.pal.clone());
             changed = true;
         }
+        if dither {
+            let h = px.len() / w;
+            let mut ch: Vec<f32> = px.iter().flat_map(|&c| [(c >> 16) as u8 as f32, (c >> 8) as u8 as f32, c as u8 as f32]).collect();
+            let mut out = vec![0u8; px.len()];
+            for y in 0..h {
+                for x in 0..w {
+                    let o = y * w + x;
+                    let q = |v: f32| v.round().clamp(0.0, 255.0) as u8;
+                    let idx = self.matcher.find(q(ch[o * 3]), q(ch[o * 3 + 1]), q(ch[o * 3 + 2]));
+                    out[o] = idx;
+                    let pal = self.pal[idx as usize];
+                    let err = [ch[o * 3] - pal[0] as f32, ch[o * 3 + 1] - pal[1] as f32, ch[o * 3 + 2] - pal[2] as f32];
+                    for (dx, dy, f) in [(1i32, 0i32, 7.0 / 16.0), (-1, 1, 3.0 / 16.0), (0, 1, 5.0 / 16.0), (1, 1, 1.0 / 16.0)] {
+                        let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+                        if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 {
+                            continue;
+                        }
+                        let n = (ny as usize * w + nx as usize) * 3;
+                        for k in 0..3 {
+                            ch[n + k] += err[k] * f;
+                        }
+                    }
+                }
+            }
+            return (out, changed.then(|| self.pal.clone()));
+        }
         let out = px.iter().map(|&c| self.matcher.find((c >> 16) as u8, (c >> 8) as u8, c as u8)).collect();
         (out, changed.then(|| self.pal.clone()))
     }
 }
 
 /// Convertit `video` (avec son `pcm`) en MVE dans `dest`. Le fichier partiel est supprimé en cas d'échec ou d'annulation.
-pub fn encode_to_file(video: &Video, pcm: Option<&Pcm>, dest: &Path, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<()> {
-    let r = encode_inner(video, pcm, dest, done, total, cancel);
+pub fn encode_to_file(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: Options, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<()> {
+    let r = encode_inner(video, pcm, dest, opts, done, total, cancel);
     if r.is_err() {
         let _ = std::fs::remove_file(dest);
     }
     r
 }
 
-fn encode_inner(video: &Video, pcm: Option<&Pcm>, dest: &Path, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<()> {
+fn encode_inner(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: Options, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<()> {
     let n = video.frame_count();
     if n == 0 {
         bail!("vidéo vide");
@@ -1198,7 +1258,8 @@ fn encode_inner(video: &Video, pcm: Option<&Pcm>, dest: &Path, done: &AtomicUsiz
     }
 
     // Passe 2 : images.
-    let enc = Enc::new(w, h);
+    let mut enc = Enc::new(w, h);
+    enc.allow_motion = opts.profile != Profile::Old;
     let (mut prev, mut prev2): (Option<Vec<u8>>, Option<Vec<u8>>) = (None, None);
     dec.seek_to(0);
     for i in 0..n {
@@ -1208,7 +1269,7 @@ fn encode_inner(video: &Video, pcm: Option<&Pcm>, dest: &Path, done: &AtomicUsiz
         if !dec.step(video) {
             break;
         }
-        let (frame, new_pal) = state.map(&to_px24(&dec.rgba(), sw, sh, w, h));
+        let (frame, new_pal) = state.map(&to_px24(&dec.rgba(), sw, sh, w, h), w, opts.dither);
         let ctx = FrameCtx {
             number: ((i + 1) & 0xFFFF) as u16,
             bx: w / 8,

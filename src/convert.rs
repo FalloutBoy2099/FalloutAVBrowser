@@ -209,11 +209,14 @@ pub struct ConvSettings {
     pub container: Container,
     pub codec: VCodec,
     pub quality: Quality,
+    /// Profil de compression et tramage de l'export MVE.
+    pub mve_profile: crate::mve_enc::Profile,
+    pub mve_dither: bool,
 }
 
 impl Default for ConvSettings {
     fn default() -> Self {
-        ConvSettings { target: Target::Wav16, rate: 0, channels: 0, normalize: false, out_dir: None, last_out_dir: None, ffmpeg: None, kbps: 192, container: Container::Mp4, codec: VCodec::X264, quality: Quality::Medium }
+        ConvSettings { target: Target::Wav16, rate: 0, channels: 0, normalize: false, out_dir: None, last_out_dir: None, ffmpeg: None, kbps: 192, container: Container::Mp4, codec: VCodec::X264, quality: Quality::Medium, mve_profile: Default::default(), mve_dither: false }
     }
 }
 
@@ -462,6 +465,18 @@ impl ConvertUi {
                         });
                         ui.end_row();
                     }
+                    if self.s.target == Target::Mve {
+                        ui.label(tr("c.mve_profile"));
+                        egui::ComboBox::from_id_salt("conv_mve_profile").selected_text(tr(self.s.mve_profile.label_key())).show_ui(ui, |ui| {
+                            for p in crate::mve_enc::Profile::ALL {
+                                ui.selectable_value(&mut self.s.mve_profile, p, tr(p.label_key()));
+                            }
+                        });
+                        ui.end_row();
+                        ui.label("");
+                        ui.checkbox(&mut self.s.mve_dither, tr("c.mve_dither"));
+                        ui.end_row();
+                    }
                     if matches!(self.s.target, Target::Mp3 | Target::Ogg) {
                         ui.label(tr("c.bitrate"));
                         egui::ComboBox::from_id_salt("conv_kbps").selected_text(format!("{} kb/s", self.s.kbps)).show_ui(ui, |ui| {
@@ -687,7 +702,7 @@ pub fn run(job: Job, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBoo
         Target::Mve => {
             let v = job.source.video.clone().ok_or_else(|| anyhow!("pas de vidéo"))?;
             let dest = crate::fileops::free_path(&job.out_dir, &format!("{}.{ext}", job.name));
-            crate::mve_enc::encode_to_file(&v, job.source.pcm.as_ref(), &dest, done, total, cancel)?;
+            crate::mve_enc::encode_to_file(&v, job.source.pcm.as_ref(), &dest, crate::mve_enc::Options { profile: job.s.mve_profile, dither: job.s.mve_dither }, done, total, cancel)?;
             written.push(dest);
         }
         t if t.is_acm() => {

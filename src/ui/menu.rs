@@ -99,11 +99,11 @@ impl App {
             self.apply_view_options();
         }
         ui.separator();
-        ui.menu_button(tr("av.line_color"), |ui| color_picker(ui, &mut self.settings.line_color));
-        ui.menu_button(tr("av.wave_color"), |ui| color_picker(ui, &mut self.settings.wave_color));
-        ui.separator();
         ui.checkbox(&mut self.settings.auto_video, tr("m.autoplay_video"));
         ui.checkbox(&mut self.settings.auto_audio, tr("m.autoplay_audio"));
+        ui.separator();
+        ui.menu_button(tr("av.line_color"), |ui| color_picker(ui, &mut self.settings.line_color));
+        ui.menu_button(tr("av.wave_color"), |ui| color_picker(ui, &mut self.settings.wave_color));
         ui.separator();
         ui.checkbox(&mut self.settings.show_transport, tr("av.show_transport"));
         ui.separator();
