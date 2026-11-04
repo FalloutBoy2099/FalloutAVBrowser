@@ -24,22 +24,22 @@ const SHOWN_START: u16 = 1;
 const SHOWN_COUNT: u16 = 254;
 pub const AUDIO_RATE: u32 = 22050;
 
-/// Profil de compression. Sans objectif de taille, « Défaut » et « Haute qualité » codent sans perte (comme MediaTools) ;
+/// Profil de compression. « Haute qualité » code sans perte (comme MediaTools sans taille cible) ;
 /// « Ancien » ne cherche aucun mouvement (plus rapide, fichiers plus gros).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub enum Profile {
+    /// `Default` : ancien nom, lu dans les réglages déjà enregistrés.
     #[default]
-    Default,
+    #[serde(alias = "Default")]
     HighQuality,
     Old,
 }
 
 impl Profile {
-    pub const ALL: [Profile; 3] = [Profile::Default, Profile::HighQuality, Profile::Old];
+    pub const ALL: [Profile; 2] = [Profile::HighQuality, Profile::Old];
 
     pub fn label_key(self) -> &'static str {
         match self {
-            Profile::Default => "c.mve_prof_default",
             Profile::HighQuality => "c.mve_prof_hq",
             Profile::Old => "c.mve_prof_old",
         }

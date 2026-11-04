@@ -381,7 +381,6 @@ c.t_acm_mono=ACM mono (voix)
 c.t_acm_fake=ACM fausse stéréo (voix, comme Fallout)
 c.t_mve=MVE (vidéo Fallout)
 c.mve_profile=Profil de compression
-c.mve_prof_default=Défaut
 c.mve_prof_hq=Haute qualité
 c.mve_prof_old=Ancien (sans recherche de mouvement)
 c.mve_dither=Tramage Floyd-Steinberg (-dither)

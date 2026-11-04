@@ -381,7 +381,6 @@ c.t_acm_mono=ACM mono (voice)
 c.t_acm_fake=ACM fake stereo (voice, as in Fallout)
 c.t_mve=MVE (Fallout video)
 c.mve_profile=Compression profile
-c.mve_prof_default=Default
 c.mve_prof_hq=High quality
 c.mve_prof_old=Old (no motion search)
 c.mve_dither=Floyd-Steinberg dithering (-dither)
