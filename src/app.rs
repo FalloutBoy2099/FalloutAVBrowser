@@ -138,6 +138,9 @@ pub struct App {
     pub(crate) modified: Option<std::time::SystemTime>,
     pub(crate) created: Option<std::time::SystemTime>,
     pub(crate) conv: ConvertUi,
+    /// Fichiers sélectionnés dans l'arborescence (Ctrl / Maj + clic) pour une conversion par lot, et point de départ des plages.
+    pub(crate) multi: std::collections::HashSet<PathBuf>,
+    pub(crate) multi_anchor: Option<PathBuf>,
     pub(crate) conv_job: Option<ConvJob>,
     pub(crate) rename_dlg: Option<RenameDlg>,
     pub(crate) peaks: Vec<(f32, f32)>,
@@ -207,6 +210,8 @@ impl App {
             created: None,
             conv: ConvertUi::new(settings.conv.clone()),
             conv_job: None,
+            multi: Default::default(),
+            multi_anchor: None,
             rename_dlg: None,
             peaks: Vec::new(),
             error: None,
@@ -328,6 +333,7 @@ impl App {
     /// Affiche un dossier. `open_first` : charge aussi son premier fichier (sans le lire).
     pub fn open_dir(&mut self, ctx: &egui::Context, dir: &Path, open_first: bool) {
         self.tree.reveal_dir(dir);
+        self.multi.clear();
         self.settings.last_dir = Some(dir.to_path_buf());
         self.files = self.tree.files_of(dir);
         self.index = None;
@@ -613,22 +619,36 @@ impl App {
     }
 
     pub(crate) fn conv_source(&self) -> Option<convert::Source> {
+        if self.conv.batch.is_some() {
+            return self.conv.batch_source();
+        }
         let (path, l) = (self.wanted.clone()?, self.loaded.as_ref()?);
-        Some(convert::Source { path, pcm: l.pcm.clone(), video: l.video.clone(), frame: self.shown_frame.min(l.video.as_ref().map_or(0, |v| v.frame_count().saturating_sub(1))) })
+        Some(convert::Source { path, pcm: l.pcm.clone(), video: l.video.clone(), frame: self.shown_frame.min(l.video.as_ref().map_or(0, |v| v.frame_count().saturating_sub(1))), batch: None })
     }
 
     pub(crate) fn start_conversion(&mut self, src: &convert::Source) {
-        let Some(job) = self.conv.job(src) else { return };
         let (done, total, cancel) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(1)), Arc::new(AtomicBool::new(false)));
         let (tx, rx) = channel();
-        let out_dir = job.out_dir.clone();
         let (d, t, c) = (done.clone(), total.clone(), cancel.clone());
-        std::thread::spawn(move || {
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert::run(job, &d, &t, &c).map_err(|e| e.to_string()))).unwrap_or_else(|_| Err("erreur interne".to_string()));
-            let _ = tx.send(r);
-        });
+        let out_dir;
+        if self.conv.batch.is_some() {
+            let Some(job) = self.conv.batch_job() else { return };
+            out_dir = job.out_dir.clone().or_else(|| job.paths.first().and_then(|p| crate::dat::real_parent(p))).unwrap_or_default();
+            std::thread::spawn(move || {
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert::run_batch(job, &d, &t, &c).map_err(|e| e.to_string()))).unwrap_or_else(|_| Err("erreur interne".to_string()));
+                let _ = tx.send(r);
+            });
+        } else {
+            let Some(job) = self.conv.job(src) else { return };
+            out_dir = job.out_dir.clone();
+            std::thread::spawn(move || {
+                let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| convert::run(job, &d, &t, &c).map_err(|e| e.to_string()))).unwrap_or_else(|_| Err("erreur interne".to_string()));
+                let _ = tx.send(r);
+            });
+        }
         self.conv.error = None;
         self.conv.running = true;
+        self.conv.run_start = Some(Instant::now());
         self.conv_job = Some(ConvJob { done, total, cancel, rx, out_dir });
     }
 

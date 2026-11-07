@@ -18,12 +18,16 @@ enum TreeAction {
     Reveal(PathBuf),
     Extract(PathBuf),
     AddFavorite(PathBuf),
+    ConvertSelection,
+    ConvertFolder(PathBuf),
 }
 
 /// Clic sur une ligne : son numéro et, pour un dossier, si c'est sur sa flèche (déplier / replier).
 struct RowClick {
     index: usize,
     on_arrow: bool,
+    ctrl: bool,
+    shift: bool,
 }
 
 impl App {
@@ -133,6 +137,7 @@ impl App {
         let cur = self.wanted.clone();
         let sel_dir = self.tree.selected_dir.clone();
         let favs = self.settings.favorites.clone();
+        let multi = self.multi.clone();
         let (mut click, mut action) = (None, None);
         let mut area = egui::ScrollArea::both().auto_shrink([false, false]);
         if let Some(r) = self.tree_scroll_to.take() {
@@ -145,16 +150,17 @@ impl App {
                 let row = &self.tree.rows[i];
                 let (rect, resp) = ui.allocate_exact_size(vec2(w, row_h), Sense::click());
                 let is_dir = matches!(row.kind, RowKind::Dir { .. });
-                let selected = !is_dir && cur.as_deref() == Some(row.path.as_path());
+                let selected = !is_dir && (cur.as_deref() == Some(row.path.as_path()) || multi.contains(&row.path));
                 let is_sel_dir = is_dir && sel_dir.as_deref() == Some(row.path.as_path());
                 paint_row(ui, rect, &resp, row, selected, is_sel_dir);
                 if resp.clicked() {
                     let x0 = rect.left() + 4.0 + row.depth as f32 * INDENT;
                     let on_arrow = is_dir && resp.interact_pointer_pos().is_some_and(|p| p.x < x0 + ARROW_W);
-                    click = Some(RowClick { index: i, on_arrow });
+                    let m = ui.input(|i| i.modifiers);
+                    click = Some(RowClick { index: i, on_arrow, ctrl: m.command || m.ctrl, shift: m.shift });
                 }
                 resp.context_menu(|ui| {
-                    if let Some(a) = row_menu(ui, row, sel_dir.as_deref(), &favs) {
+                    if let Some(a) = row_menu(ui, row, sel_dir.as_deref(), &favs, multi.len() > 1 && multi.contains(&row.path)) {
                         action = Some(a);
                     }
                 });
@@ -185,6 +191,21 @@ impl App {
                 }
             }
             TreeAction::Extract(path) => self.extract_from_archive(&path),
+            TreeAction::ConvertSelection => {
+                // Dans l'ordre de l'arborescence.
+                let paths: Vec<PathBuf> = self.tree.rows.iter().filter(|r| self.multi.contains(&r.path)).map(|r| r.path.clone()).collect();
+                if !paths.is_empty() {
+                    self.conv.open_batch(paths);
+                }
+            }
+            TreeAction::ConvertFolder(path) => {
+                let paths = self.tree.files_in(&path);
+                if paths.is_empty() {
+                    self.toast(tr("t.no_files"));
+                } else {
+                    self.conv.open_batch(paths);
+                }
+            }
             TreeAction::AddFavorite(path) => {
                 if self.settings.favorites.len() < MAX_FAVORITES && !self.settings.favorites.contains(&path) {
                     self.settings.favorites.push(path);
@@ -198,7 +219,31 @@ impl App {
         match row.kind {
             RowKind::Dir { .. } if click.on_arrow => self.tree.toggle(&row.path),
             RowKind::Dir { .. } => self.open_dir(ctx, &row.path, false),
-            RowKind::File => self.show_file(ctx, &row.path, false),
+            RowKind::File if click.ctrl => {
+                // Ctrl + clic : ajoute ou retire le fichier de la sélection (le fichier affiché en fait partie dès le départ).
+                if self.multi.is_empty()
+                    && let Some(w) = self.wanted.clone()
+                {
+                    self.multi.insert(w);
+                }
+                if !self.multi.remove(&row.path) {
+                    self.multi.insert(row.path.clone());
+                }
+                self.multi_anchor = Some(row.path.clone());
+            }
+            RowKind::File if click.shift => {
+                // Maj + clic : tous les fichiers entre le point de départ et la ligne cliquée.
+                let anchor = self.multi_anchor.clone().or_else(|| self.wanted.clone()).unwrap_or_else(|| row.path.clone());
+                let a = self.tree.rows.iter().position(|r| r.path == anchor).unwrap_or(click.index);
+                let (lo, hi) = (a.min(click.index), a.max(click.index));
+                self.multi = self.tree.rows[lo..=hi].iter().filter(|r| r.kind == RowKind::File).map(|r| r.path.clone()).collect();
+                self.multi_anchor = Some(anchor);
+            }
+            RowKind::File => {
+                self.multi.clear();
+                self.multi_anchor = Some(row.path.clone());
+                self.show_file(ctx, &row.path, false)
+            }
         }
     }
 }
@@ -246,7 +291,7 @@ fn paint_row(ui: &Ui, rect: Rect, resp: &egui::Response, row: &Row, selected: bo
 }
 
 /// Menu contextuel d'une ligne : développer / replier, actualiser, favoris, explorateur, extraire.
-fn row_menu(ui: &mut Ui, row: &Row, sel_dir: Option<&std::path::Path>, favs: &[PathBuf]) -> Option<TreeAction> {
+fn row_menu(ui: &mut Ui, row: &Row, sel_dir: Option<&std::path::Path>, favs: &[PathBuf], in_selection: bool) -> Option<TreeAction> {
     let is_dir = matches!(row.kind, RowKind::Dir { .. });
     let mut action = None;
     if ui.add_enabled(is_dir, egui::Button::new(tr("t.expand_all"))).clicked() {
@@ -271,6 +316,13 @@ fn row_menu(ui: &mut Ui, row: &Row, sel_dir: Option<&std::path::Path>, favs: &[P
     }
     if ui.button(tr("t.open_explorer")).clicked() {
         action = Some(TreeAction::Reveal(row.path.clone()));
+    }
+    ui.separator();
+    if ui.add_enabled(in_selection, egui::Button::new(tr("t.convert_selection"))).clicked() {
+        action = Some(TreeAction::ConvertSelection);
+    }
+    if ui.add_enabled(is_dir, egui::Button::new(tr("t.convert_folder"))).clicked() {
+        action = Some(TreeAction::ConvertFolder(row.path.clone()));
     }
     ui.separator();
     if ui.add_enabled(crate::dat::is_virtual(&row.path), egui::Button::new(tr("t.extract"))).clicked() {

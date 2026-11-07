@@ -212,11 +212,32 @@ pub struct ConvSettings {
     /// Profil de compression et tramage de l'export MVE.
     pub mve_profile: crate::mve_enc::Profile,
     pub mve_dither: bool,
+    /// Taille de sortie MVE (0 = source) et conservation des proportions.
+    pub mve_width: u32,
+    pub mve_height: u32,
+    pub mve_letterbox: bool,
+    /// Images par seconde du MVE (0 = source).
+    pub mve_fps: f32,
+    pub mve_goal: GoalKind,
+    /// Taille cible (Mo) ou débit cible (Ko/s) selon `mve_goal`.
+    pub mve_goal_value: f32,
+    pub mve_no_audio: bool,
+    /// ACM : rapport signal/bruit visé (dB) et mode sans perte.
+    pub acm_snr: f32,
+    pub acm_lossless: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Serialize, Deserialize)]
+pub enum GoalKind {
+    #[default]
+    None,
+    Size,
+    Rate,
 }
 
 impl Default for ConvSettings {
     fn default() -> Self {
-        ConvSettings { target: Target::Wav16, rate: 0, channels: 0, normalize: false, out_dir: None, last_out_dir: None, ffmpeg: None, kbps: 192, container: Container::Mp4, codec: VCodec::X264, quality: Quality::Medium, mve_profile: Default::default(), mve_dither: false }
+        ConvSettings { target: Target::Wav16, rate: 0, channels: 0, normalize: false, out_dir: None, last_out_dir: None, ffmpeg: None, kbps: 192, container: Container::Mp4, codec: VCodec::X264, quality: Quality::Medium, mve_profile: Default::default(), mve_dither: false, mve_width: 0, mve_height: 0, mve_letterbox: true, mve_fps: 0.0, mve_goal: GoalKind::None, mve_goal_value: 20.0, mve_no_audio: false, acm_snr: 30.0, acm_lossless: false }
     }
 }
 
@@ -228,6 +249,15 @@ pub struct Source {
     pub video: Option<Arc<Video>>,
     /// Image affichée de la vidéo.
     pub frame: usize,
+    /// Conversion de plusieurs fichiers : `pcm` et `video` ne sont alors que des indications.
+    pub batch: Option<BatchInfo>,
+}
+
+#[derive(Clone, Copy)]
+pub struct BatchInfo {
+    pub count: usize,
+    pub audio: bool,
+    pub video: bool,
 }
 
 impl Source {
@@ -244,14 +274,25 @@ impl Source {
         crate::dat::real_parent(&self.path)
     }
 
+    pub fn has_audio(&self) -> bool {
+        self.pcm.is_some() || self.batch.is_some_and(|b| b.audio)
+    }
+
+    pub fn has_video(&self) -> bool {
+        self.video.is_some() || self.batch.is_some_and(|b| b.video)
+    }
+
     /// Cibles proposées pour ce fichier.
     pub fn targets(&self) -> Vec<Target> {
         let mut v = Vec::new();
-        if self.pcm.is_some() {
+        if self.has_audio() {
             v.extend([Target::Wav16, Target::Wav8, Target::WavF32, Target::Raw16, Target::Mp3, Target::Ogg, Target::Flac, Target::AcmStereo, Target::AcmMono, Target::AcmFake]);
         }
-        if self.video.is_some() {
-            v.extend([Target::Video, Target::Mve, Target::FramePng, Target::Sequence]);
+        if self.has_video() {
+            v.extend([Target::Video, Target::Mve]);
+            if self.batch.is_none() {
+                v.extend([Target::FramePng, Target::Sequence]);
+            }
         }
         v.push(Target::Original);
         v
@@ -269,6 +310,11 @@ pub struct ConvertUi {
     pub frame_step: usize,
     pub error: Option<String>,
     pub running: bool,
+    /// Fichiers d'une conversion par lot (la fenêtre porte alors sur tous).
+    pub batch: Option<(Vec<PathBuf>, BatchInfo)>,
+    /// Son d'un autre fichier pour l'export MVE.
+    pub mve_audio: Option<PathBuf>,
+    pub run_start: Option<std::time::Instant>,
     /// ffmpeg trouvé (absent : les conversions qui en ont besoin sont refusées) et ses encodeurs, lus à la demande.
     pub ffmpeg: Option<PathBuf>,
     encoders: Option<HashSet<String>>,
@@ -291,12 +337,14 @@ pub struct Job {
     pub frame_first: usize,
     pub frame_last: usize,
     pub frame_step: usize,
+    /// Son externe pour l'export MVE.
+    pub ext_audio: Option<PathBuf>,
 }
 
 impl ConvertUi {
     pub fn new(s: ConvSettings) -> ConvertUi {
         let ffmpeg = ffmpeg::find(s.ffmpeg.as_deref());
-        ConvertUi { open: false, s, name: String::new(), start: 0.0, end: 0.0, frame_first: 0, frame_last: 0, frame_step: 1, error: None, running: false, ffmpeg, encoders: None }
+        ConvertUi { open: false, s, name: String::new(), start: 0.0, end: 0.0, frame_first: 0, frame_last: 0, frame_step: 1, error: None, running: false, batch: None, mve_audio: None, run_start: None, ffmpeg, encoders: None }
     }
 
     /// Fait choisir l'exécutable ffmpeg.
@@ -328,11 +376,40 @@ impl ConvertUi {
         self.frame_first = 0;
         self.frame_last = 0;
         self.frame_step = 1;
+        self.batch = None;
+        self.mve_audio = None;
         self.ffmpeg = ffmpeg::find(self.s.ffmpeg.as_deref());
         self.encoders = None;
         if !src.targets().contains(&self.s.target) {
-            self.s.target = if src.video.is_some() { Target::Video } else { src.targets()[0] };
+            self.s.target = if src.has_video() { Target::Video } else { src.targets()[0] };
         }
+    }
+
+    /// Ouvre la fenêtre pour convertir plusieurs fichiers d'un coup.
+    pub fn open_batch(&mut self, paths: Vec<PathBuf>) {
+        let video = paths.iter().any(|p| crate::model::kind_of(p).is_some_and(|k| k.is_video()));
+        let info = BatchInfo { count: paths.len(), audio: true, video };
+        let src = batch_source(&paths, info);
+        self.open_for(&src);
+        self.batch = Some((paths, info));
+        self.start = 0.0;
+        self.end = 0.0;
+    }
+
+    pub fn batch_source(&self) -> Option<Source> {
+        self.batch.as_ref().map(|(p, i)| batch_source(p, *i))
+    }
+
+    /// Tâche par lot, prête à être exécutée dans un thread.
+    pub fn batch_job(&self) -> Option<BatchJob> {
+        let (paths, info) = self.batch.clone()?;
+        Some(BatchJob {
+            paths,
+            s: self.s.clone(),
+            out_dir: self.s.out_dir.clone().filter(|p| p.is_dir()),
+            video_tab: !self.s.target.is_audio() && info.video,
+            ext_audio: self.mve_audio.clone(),
+        })
     }
 
     pub fn out_dir(&self, src: &Source) -> Option<PathBuf> {
@@ -350,11 +427,15 @@ impl ConvertUi {
             frame_first: self.frame_first,
             frame_last: self.frame_last,
             frame_step: self.frame_step.max(1),
+            ext_audio: self.mve_audio.clone(),
         })
     }
 
     /// Taille ou nombre de fichiers estimés de la sortie.
     fn estimate(&self, src: &Source) -> String {
+        if src.batch.is_some() {
+            return String::new();
+        }
         match self.s.target {
             t if t.is_audio() => {
                 let Some(p) = &src.pcm else { return String::new() };
@@ -396,14 +477,20 @@ impl ConvertUi {
         let modal = egui::Modal::new(egui::Id::new("convert_modal")).frame(dialog::frame(ctx)).show(ctx, |ui| {
             ui.set_width(520.0);
             dialog::setup(ui);
-            if dialog::title(ui, &tr("av.export")) && !self.running {
+            let title = match src.batch {
+                Some(b) => i18n::trf("c.batch_title", &[("n", b.count.to_string())]),
+                None => tr("av.export"),
+            };
+            if dialog::title(ui, &title) && !self.running {
                 close = true;
             }
-            ui.label(egui::RichText::new(src.path.display().to_string()).weak());
+            if src.batch.is_none() {
+                ui.label(egui::RichText::new(src.path.display().to_string()).weak());
+            }
             ui.add_space(6.0);
             ui.add_enabled_ui(!self.running, |ui| {
                 // Fichier vidéo : on choisit d'abord entre convertir la vidéo ou son audio.
-                let both = src.video.is_some() && src.pcm.is_some();
+                let both = src.has_video() && src.has_audio();
                 let audio_tab = self.s.target.is_audio();
                 if both {
                     ui.horizontal(|ui| {
@@ -476,6 +563,68 @@ impl ConvertUi {
                         ui.label("");
                         ui.checkbox(&mut self.s.mve_dither, tr("c.mve_dither"));
                         ui.end_row();
+                        ui.label(tr("c.mve_size"));
+                        ui.horizontal(|ui| {
+                            ui.add(egui::DragValue::new(&mut self.s.mve_width).range(0..=4096).speed(8).custom_formatter(|v, _| if v == 0.0 { tr("c.source") } else { format!("{v}") }));
+                            ui.label("×");
+                            ui.add(egui::DragValue::new(&mut self.s.mve_height).range(0..=4096).speed(8).custom_formatter(|v, _| if v == 0.0 { tr("c.source") } else { format!("{v}") }));
+                            ui.checkbox(&mut self.s.mve_letterbox, tr("c.mve_letterbox"));
+                        });
+                        ui.end_row();
+                        ui.label(tr("c.mve_fps"));
+                        ui.add(egui::DragValue::new(&mut self.s.mve_fps).range(0.0..=60.0).speed(0.1).fixed_decimals(1).custom_formatter(|v, _| if v == 0.0 { tr("c.source") } else { format!("{v:.1}") }));
+                        ui.end_row();
+                        ui.label(tr("c.mve_goal"));
+                        ui.horizontal(|ui| {
+                            egui::ComboBox::from_id_salt("conv_mve_goal").selected_text(tr(self.s.mve_goal.label_key())).show_ui(ui, |ui| {
+                                for g in [GoalKind::None, GoalKind::Size, GoalKind::Rate] {
+                                    ui.selectable_value(&mut self.s.mve_goal, g, tr(g.label_key()));
+                                }
+                            });
+                            if self.s.mve_goal != GoalKind::None {
+                                let suffix = if self.s.mve_goal == GoalKind::Size { " Mo" } else { " Ko/s" };
+                                ui.add(egui::DragValue::new(&mut self.s.mve_goal_value).range(0.1..=100000.0).speed(0.5).suffix(suffix));
+                            }
+                        });
+                        ui.end_row();
+                        ui.label(tr("c.mve_audio"));
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut self.s.mve_no_audio, tr("c.mve_no_audio"));
+                            if !self.s.mve_no_audio {
+                                if ui.button(tr("c.mve_audio_pick")).clicked()
+                                    && let Some(p) = rfd::FileDialog::new().add_filter("audio", &["wav", "acm", "mp3"]).pick_file()
+                                {
+                                    self.mve_audio = Some(p);
+                                }
+                                if let Some(p) = self.mve_audio.clone() {
+                                    ui.label(p.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+                                    if ui.small_button("×").clicked() {
+                                        self.mve_audio = None;
+                                    }
+                                }
+                            }
+                        });
+                        ui.end_row();
+                        if self.batch.is_none() {
+                            let n = src.video.as_ref().map_or(0, |v| v.frame_count());
+                            ui.label(tr("c.frames"));
+                            ui.horizontal(|ui| {
+                                ui.label(tr("c.from"));
+                                ui.add(egui::DragValue::new(&mut self.frame_first).range(0..=n));
+                                ui.label(tr("c.to"));
+                                ui.add(egui::DragValue::new(&mut self.frame_last).range(0..=n));
+                                ui.label(egui::RichText::new(format!("/ {n}")).weak());
+                            });
+                            ui.end_row();
+                        }
+                    }
+                    if self.s.target.is_acm() {
+                        ui.label(tr("c.acm_quality"));
+                        ui.horizontal(|ui| {
+                            ui.add_enabled(!self.s.acm_lossless, egui::DragValue::new(&mut self.s.acm_snr).range(18.0..=48.0).speed(0.2).fixed_decimals(0).suffix(" dB"));
+                            ui.checkbox(&mut self.s.acm_lossless, tr("c.acm_lossless"));
+                        });
+                        ui.end_row();
                     }
                     if matches!(self.s.target, Target::Mp3 | Target::Ogg) {
                         ui.label(tr("c.bitrate"));
@@ -487,7 +636,7 @@ impl ConvertUi {
                         ui.end_row();
                     }
                     if self.s.target.is_audio() {
-                        let (rate_src, ch_src) = src.pcm.as_ref().map_or((0, 0), |p| (p.rate, p.channels));
+                        let (rate_src, ch_src) = src.pcm.as_ref().filter(|_| src.batch.is_none()).map_or((0, 0), |p| (p.rate, p.channels));
                         ui.label(tr("av.rate"));
                         egui::ComboBox::from_id_salt("conv_rate")
                             .selected_text(if self.s.rate == 0 { format!("{} ({rate_src} Hz)", tr("c.source")) } else { format!("{} Hz", self.s.rate) })
@@ -513,6 +662,7 @@ impl ConvertUi {
                             });
                         ui.end_row();
                         }
+                        if self.batch.is_none() {
                         ui.label(tr("c.range"));
                         ui.horizontal(|ui| {
                             ui.label(tr("c.from"));
@@ -522,6 +672,7 @@ impl ConvertUi {
                             ui.label(egui::RichText::new(tr("c.end_hint")).weak());
                         });
                         ui.end_row();
+                        }
                         ui.label("");
                         ui.checkbox(&mut self.s.normalize, tr("c.normalize"));
                         ui.end_row();
@@ -546,13 +697,15 @@ impl ConvertUi {
                         ui.label(est);
                         ui.end_row();
                     }
-                    ui.label(tr("c.name"));
-                    ui.horizontal(|ui| {
-                        ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(280.0));
-                        let ext = self.s.target.ext(&self.s, &src.ext());
-                        ui.label(if self.s.target == Target::Sequence { "_00001.png".to_string() } else { format!(".{ext}") });
-                    });
-                    ui.end_row();
+                    if self.batch.is_none() {
+                        ui.label(tr("c.name"));
+                        ui.horizontal(|ui| {
+                            ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(280.0));
+                            let ext = self.s.target.ext(&self.s, &src.ext());
+                            ui.label(if self.s.target == Target::Sequence { "_00001.png".to_string() } else { format!(".{ext}") });
+                        });
+                        ui.end_row();
+                    }
                     ui.label(tr("c.out_dir"));
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
@@ -573,8 +726,15 @@ impl ConvertUi {
                                 self.s.out_dir = last;
                             }
                         });
-                        if let Some(p) = self.out_dir(src) {
-                            ui.label(p.display().to_string());
+                        match (self.s.out_dir.clone().filter(|p| p.is_dir()), self.batch.is_some()) {
+                            (None, true) => {
+                                ui.label(egui::RichText::new(tr("c.out_each")).weak());
+                            }
+                            _ => {
+                                if let Some(p) = self.out_dir(src) {
+                                    ui.label(p.display().to_string());
+                                }
+                            }
                         }
                     });
                     ui.end_row();
@@ -585,11 +745,19 @@ impl ConvertUi {
                 ui.colored_label(egui::Color32::from_rgb(230, 110, 100), e);
             }
             if let (true, Some((done, total))) = (self.running, progress) {
-                ui.add(egui::ProgressBar::new(if total == 0 { 0.0 } else { done as f32 / total as f32 }).text(format!("{done} / {total}")));
+                let mut text = format!("{done} / {total}");
+                if let Some(t0) = self.run_start {
+                    let el = t0.elapsed().as_secs_f64();
+                    if done > 0 && total > done && el > 2.0 {
+                        let left = (el * (total - done) as f64 / done as f64) as u64;
+                        text += &format!(" · {}", i18n::trf("c.eta", &[("t", format!("{}:{:02}", left / 60, left % 60))]));
+                    }
+                }
+                ui.add(egui::ProgressBar::new(if total == 0 { 0.0 } else { done as f32 / total as f32 }).text(text));
             }
             ui.separator();
             ui.horizontal(|ui| {
-                let can = !self.running && (!self.s.target.needs_ffmpeg() || self.ffmpeg.is_some()) && self.out_dir(src).is_some() && !self.name.trim().is_empty() && dialog_name_ok(&self.name);
+                let can = !self.running && (!self.s.target.needs_ffmpeg() || self.ffmpeg.is_some()) && (self.batch.is_some() || (self.out_dir(src).is_some() && !self.name.trim().is_empty() && dialog_name_ok(&self.name)));
                 if dialog::button_enabled(ui, can, tr("c.start")).clicked() {
                     start = true;
                 }
@@ -610,6 +778,97 @@ impl ConvertUi {
         }
         if start { Action::Start } else { Action::None }
     }
+}
+
+impl GoalKind {
+    fn label_key(self) -> &'static str {
+        match self {
+            GoalKind::None => "c.mve_goal_none",
+            GoalKind::Size => "c.mve_goal_size",
+            GoalKind::Rate => "c.mve_goal_rate",
+        }
+    }
+}
+
+fn mve_options(job: &Job) -> Result<crate::mve_enc::Options> {
+    use crate::mve_enc::Goal;
+    let s = &job.s;
+    let audio = match &job.ext_audio {
+        Some(p) if !s.mve_no_audio => Some(crate::media::load(p, crate::media::ChannelMode::Auto)?.pcm.ok_or_else(|| anyhow!("{} : pas d'audio", p.display()))?),
+        _ => None,
+    };
+    Ok(crate::mve_enc::Options {
+        profile: s.mve_profile,
+        dither: s.mve_dither,
+        width: s.mve_width as usize,
+        height: s.mve_height as usize,
+        letterbox: s.mve_letterbox,
+        fps: s.mve_fps as f64,
+        first: job.frame_first,
+        last: job.frame_last,
+        goal: match s.mve_goal {
+            GoalKind::None => Goal::None,
+            GoalKind::Size => Goal::SizeMiB(s.mve_goal_value as f64),
+            GoalKind::Rate => Goal::RateKiBs(s.mve_goal_value as f64),
+        },
+        no_audio: s.mve_no_audio,
+        audio,
+    })
+}
+
+fn batch_source(paths: &[PathBuf], info: BatchInfo) -> Source {
+    let pcm = info.audio.then(|| Pcm { samples: Arc::new(vec![0, 0]), channels: 2, rate: 22050 });
+    Source { path: paths.first().cloned().unwrap_or_default(), pcm, video: None, frame: 0, batch: Some(info) }
+}
+
+/// Conversion de plusieurs fichiers avec les mêmes réglages.
+pub struct BatchJob {
+    pub paths: Vec<PathBuf>,
+    pub s: ConvSettings,
+    /// Dossier de sortie commun ; sinon, chaque fichier est converti à côté de l'original.
+    pub out_dir: Option<PathBuf>,
+    pub video_tab: bool,
+    pub ext_audio: Option<PathBuf>,
+}
+
+/// Convertit chaque fichier à son tour ; un fichier qui ne convient pas (pas d'audio, pas de vidéo) est ignoré, une erreur
+/// n'arrête pas les autres. `done` / `total` comptent les fichiers.
+pub fn run_batch(b: BatchJob, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<Vec<PathBuf>> {
+    total.store(b.paths.len(), Ordering::Relaxed);
+    let mut written = Vec::new();
+    let (mut failed, mut first_error) = (0usize, String::new());
+    for (i, path) in b.paths.iter().enumerate() {
+        if cancel.load(Ordering::Relaxed) {
+            bail!("{}", tr("c.cancelled"));
+        }
+        let r = (|| -> Result<Option<Vec<PathBuf>>> {
+            let l = crate::media::load(path, crate::media::ChannelMode::Auto)?;
+            let t = b.s.target;
+            if (t.is_audio() && l.pcm.is_none()) || (matches!(t, Target::Video | Target::Mve) && l.video.is_none()) {
+                return Ok(None);
+            }
+            let Some(out_dir) = b.out_dir.clone().or_else(|| crate::dat::real_parent(path)) else { return Ok(None) };
+            let name = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "converti".into());
+            let source = Source { path: path.clone(), pcm: l.pcm, video: l.video, frame: 0, batch: None };
+            let job = Job { source, s: b.s.clone(), out_dir, name, start: 0.0, end: 0.0, frame_first: 0, frame_last: 0, frame_step: 1, ext_audio: b.ext_audio.clone() };
+            run(job, &AtomicUsize::new(0), &AtomicUsize::new(0), cancel).map(Some)
+        })();
+        match r {
+            Ok(Some(files)) => written.extend(files),
+            Ok(None) => {}
+            Err(e) => {
+                failed += 1;
+                if first_error.is_empty() {
+                    first_error = format!("{} : {e}", path.display());
+                }
+            }
+        }
+        done.store(i + 1, Ordering::Relaxed);
+    }
+    if failed > 0 {
+        bail!("{}", i18n::trf("c.batch_failed", &[("ok", written.len().to_string()), ("n", failed.to_string()), ("err", first_error)]));
+    }
+    Ok(written)
 }
 
 /// Réglages pour un ACM : les canaux sont imposés par le format choisi (stéréo = 2, mono et fausse stéréo = 1).
@@ -702,7 +961,7 @@ pub fn run(job: Job, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBoo
         Target::Mve => {
             let v = job.source.video.clone().ok_or_else(|| anyhow!("pas de vidéo"))?;
             let dest = crate::fileops::free_path(&job.out_dir, &format!("{}.{ext}", job.name));
-            crate::mve_enc::encode_to_file(&v, job.source.pcm.as_ref(), &dest, crate::mve_enc::Options { profile: job.s.mve_profile, dither: job.s.mve_dither }, done, total, cancel)?;
+            crate::mve_enc::encode_to_file(&v, job.source.pcm.as_ref(), &dest, mve_options(&job)?, done, total, cancel)?;
             written.push(dest);
         }
         t if t.is_acm() => {
@@ -713,7 +972,7 @@ pub fn run(job: Job, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBoo
                 bail!("{}", tr("c.empty"));
             }
             let header = if t == Target::AcmFake { 2 } else { ch };
-            let bytes = crate::acm_enc::encode(&samples, rate, ch, header, &|| cancel.load(Ordering::Relaxed))?;
+            let bytes = crate::acm_enc::encode(&samples, rate, ch, header, job.s.acm_snr.clamp(18.0, 48.0) as f64, job.s.acm_lossless, &|| cancel.load(Ordering::Relaxed))?;
             written.push(write_unique(&job.out_dir, &format!("{}.{ext}", job.name), &bytes)?);
             done.store(1, Ordering::Relaxed);
         }

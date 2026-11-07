@@ -9,6 +9,7 @@ const BLOCK_SAMPLES: usize = 2048;
 const TAIL_COLUMNS: usize = 4;
 pub const LEVEL: u32 = 7;
 pub const TARGET_SNR_DB: f64 = 30.0;
+const MAX_ROWS: usize = 4095;
 
 /// Écrivain de bits « petit-boutiste » (flux continu, blocs non alignés).
 struct BitWriter {
@@ -251,9 +252,12 @@ fn header(bits: &mut BitWriter, total: usize, rate: u32, channels: u16, level: u
 
 /// Encode des échantillons 16 bits entrelacés en `channels` canaux (1 ou 2). `header_channels` : canaux déclarés dans
 /// l'en-tête ; la « fausse stéréo » des voix de Fallout déclare 2 canaux pour un son qui est en réalité mono.
-pub fn encode(samples: &[i16], rate: u32, channels: u16, header_channels: u16, cancel: &dyn Fn() -> bool) -> Result<Vec<u8>> {
+pub fn encode(samples: &[i16], rate: u32, channels: u16, header_channels: u16, snr_db: f64, lossless: bool, cancel: &dyn Fn() -> bool) -> Result<Vec<u8>> {
     if samples.is_empty() {
         bail!("aucun échantillon");
+    }
+    if lossless {
+        return Ok(encode_linear(samples, rate, header_channels));
     }
     let level = LEVEL;
     let columns = 1usize << level;
@@ -276,7 +280,7 @@ pub fn encode(samples: &[i16], rate: u32, channels: u16, header_channels: u16, c
     analyze(&mut coef, level);
 
     let gain = noise_gain(level);
-    let noise_ratio = 10f64.powf(-TARGET_SNR_DB / 10.0);
+    let noise_ratio = 10f64.powf(-snr_db / 10.0);
     let largest_index = ((1i32 << 15) - 1).min(MAX_INDEX) as f64;
 
     let mut bits = BitWriter::new();
@@ -319,4 +323,39 @@ pub fn encode(samples: &[i16], rate: u32, channels: u16, header_channels: u16, c
         }
     }
     Ok(bits.finish())
+}
+
+/// Sans perte (niveau 0) : chaque bloc n'utilise que les bits dont il a besoin.
+fn encode_linear(samples: &[i16], rate: u32, header_channels: u16) -> Vec<u8> {
+    let block_count = samples.len().div_ceil(MAX_ROWS);
+    let rows = samples.len().div_ceil(block_count);
+    let mut bits = BitWriter::new();
+    header(&mut bits, samples.len(), rate, header_channels, 0, rows);
+    for block in 0..block_count {
+        let offset = block * rows;
+        let count = rows.min(samples.len() - offset);
+        let part = &samples[offset..offset + count];
+        let (min, max) = part.iter().fold((0i32, 0i32), |(lo, hi), &v| (lo.min(v as i32), hi.max(v as i32)));
+        if min == 0 && max == 0 {
+            bits.put(0, 4);
+            bits.put(1, 16);
+            bits.put(0, 5);
+            continue;
+        }
+        let mut width = 3;
+        while width < 16 && (max > (1 << (width - 1)) - 1 || min < -(1 << (width - 1))) {
+            width += 1;
+        }
+        let middle = 1i32 << (width - 1);
+        bits.put(width - 1, 4);
+        bits.put(1, 16);
+        bits.put(width, 5);
+        for &v in part {
+            bits.put((v as i32).clamp(-middle, middle - 1) + middle, width as u32);
+        }
+        for _ in count..rows {
+            bits.put(middle, width as u32);
+        }
+    }
+    bits.finish()
 }

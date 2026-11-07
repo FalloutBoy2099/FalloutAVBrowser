@@ -24,6 +24,12 @@ Notes:
   image exactly (copies, motion, block patterns, frames split over several chunks), one palette per image (entries 1 to 254;
   an image of a few more colors has its closest colors merged), identical images carry no video data, and the sound is
   re-encoded as 22050 Hz DPCM.
+* **MVE options**: size (with black bars to keep proportions), frame rate, image range, another audio file, no sound, a size
+  or data-rate target (the colour tolerance of approximate block copies is raised until the file fits; slower), Floyd-Steinberg
+  dithering and an *Old* profile without motion search. **ACM options**: target SNR (dB) or lossless.
+* **Batch**: Ctrl / Shift + click selects several files in the tree; right-click → *Convert the selection…* (or a folder →
+  *Convert this folder…*). Files that do not fit the chosen format (no sound, no picture) are skipped; an error does not stop
+  the others. Output goes next to each original unless a folder is chosen.
 * **View menu**: *Auto-play video / audio* start playback when a file is shown; *Show compatible videos / audio* list the
   video (MVE, BIK) and audio (ACM, WAV, MP3) files in the tree.
 

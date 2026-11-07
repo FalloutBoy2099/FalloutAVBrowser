@@ -46,11 +46,34 @@ impl Profile {
     }
 }
 
-#[derive(Clone, Copy, Default)]
+/// Objectif de taille : la tolérance de couleur des copies approximatives est relevée jusqu'à ce que le fichier tienne.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub enum Goal {
+    #[default]
+    None,
+    SizeMiB(f64),
+    RateKiBs(f64),
+}
+
+#[derive(Clone, Default)]
 pub struct Options {
     pub profile: Profile,
     /// Tramage Floyd-Steinberg quand l'image doit être quantifiée (plus de couleurs que la palette).
     pub dither: bool,
+    /// Taille de sortie (0 = celle de la source ; si une seule est donnée, l'autre suit les proportions).
+    pub width: usize,
+    pub height: usize,
+    /// Conserver les proportions de la source (bandes noires) au lieu d'étirer l'image.
+    pub letterbox: bool,
+    /// Images par seconde (0 = celles de la source).
+    pub fps: f64,
+    /// Plage d'images de la source, numérotées à partir de 1 (`last` = 0 : jusqu'à la fin).
+    pub first: usize,
+    pub last: usize,
+    pub goal: Goal,
+    pub no_audio: bool,
+    /// Son à utiliser à la place de celui de la vidéo.
+    pub audio: Option<Pcm>,
 }
 
 // Opcodes de blocs (nibbles de la carte de décodage).
@@ -682,11 +705,14 @@ struct Enc {
     moves_pic: Vec<(u8, i32, i32)>,
     moves_old: Vec<(u8, i32, i32)>,
     allow_motion: bool,
+    /// Écart de couleur (par canal) accepté pour copier un bloc d'une image précédente ; palette de l'image en cours.
+    tol: i32,
+    pal: Vec<Rgb>,
 }
 
 impl Enc {
     fn new(w: usize, h: usize) -> Enc {
-        Enc { w, h, moves_pic: move_table(true), moves_old: move_table(false), allow_motion: true }
+        Enc { w, h, moves_pic: move_table(true), moves_old: move_table(false), allow_motion: true, tol: 0, pal: vec![[0; 3]; 256] }
     }
 
     fn move_in_page(&self, f: &[u8], source: &[u8], moves: &[(u8, i32, i32)], op: u8, bx: usize, by: usize, ops: &mut Vec<u8>, out: &mut Vec<u8>) -> bool {
@@ -704,7 +730,29 @@ impl Enc {
         false
     }
 
-    fn encode_block(&self, f: &[u8], prev: Option<&[u8]>, prev2: Option<&[u8]>, bx: usize, by: usize, ops: &mut Vec<u8>, out: &mut Vec<u8>) {
+    /// Copie le bloc de `reference` s'il en est proche (à `tol` près par canal) : `f` est alors modifié.
+    fn copy_similar(&self, f: &mut [u8], reference: &[u8], bx: usize, by: usize) -> bool {
+        let w = self.w;
+        let close = |a: u8, b: u8| {
+            let (x, y) = (self.pal[a as usize], self.pal[b as usize]);
+            (0..3).all(|c| (x[c] as i32 - y[c] as i32).abs() <= self.tol)
+        };
+        for y in 0..8 {
+            for x in 0..8 {
+                let o = (by + y) * w + bx + x;
+                if f[o] != reference[o] && !close(f[o], reference[o]) {
+                    return false;
+                }
+            }
+        }
+        for y in 0..8 {
+            let o = (by + y) * w + bx;
+            f[o..o + 8].copy_from_slice(&reference[o..o + 8]);
+        }
+        true
+    }
+
+    fn encode_block(&self, f: &mut [u8], prev: Option<&[u8]>, prev2: Option<&[u8]>, bx: usize, by: usize, ops: &mut Vec<u8>, out: &mut Vec<u8>) {
         let w = self.w;
         if let Some(p) = prev
             && blocks_equal(f, bx, by, p, bx, by, w)
@@ -723,41 +771,54 @@ impl Enc {
             out.extend(d);
             return;
         }
-        if !self.allow_motion {
-            encode_content(f, w, bx, by, ops, out);
-            return;
-        }
-        // Mouvements : du plus économe (1 octet) au plus coûteux (2 octets).
-        let mut long = None;
-        if let Some(p) = prev
-            && let Some((dx, dy, small)) = find_prev_motion(f, p, w, self.h, bx, by)
-        {
-            if small {
-                ops.push(MOTION_SMALL);
-                out.push(((dx + 8) | ((dy + 8) << 4)) as u8);
+        if self.allow_motion {
+            // Mouvements : du plus économe (1 octet) au plus coûteux (2 octets).
+            let mut long = None;
+            if let Some(p) = prev
+                && let Some((dx, dy, small)) = find_prev_motion(f, p, w, self.h, bx, by)
+            {
+                if small {
+                    ops.push(MOTION_SMALL);
+                    out.push(((dx + 8) | ((dy + 8) << 4)) as u8);
+                    return;
+                }
+                long = Some((dx, dy));
+            }
+            if self.move_in_page(f, f, &self.moves_pic, MOTION_CUR, bx, by, ops, out) {
                 return;
             }
-            long = Some((dx, dy));
+            if let Some(p2) = prev2
+                && self.move_in_page(f, p2, &self.moves_old, MOTION_PREV2, bx, by, ops, out)
+            {
+                return;
+            }
+            if let Some((dx, dy)) = long {
+                ops.push(MOTION_PREV);
+                out.push(dx as i8 as u8);
+                out.push(dy as i8 as u8);
+                return;
+            }
         }
-        if self.move_in_page(f, f, &self.moves_pic, MOTION_CUR, bx, by, ops, out) {
-            return;
-        }
-        if let Some(p2) = prev2
-            && self.move_in_page(f, p2, &self.moves_old, MOTION_PREV2, bx, by, ops, out)
-        {
-            return;
-        }
-        if let Some((dx, dy)) = long {
-            ops.push(MOTION_PREV);
-            out.push(dx as i8 as u8);
-            out.push(dy as i8 as u8);
-            return;
+        // Copies approximatives, seulement quand aucune copie exacte n'existe.
+        if self.tol > 0 {
+            if let Some(p) = prev
+                && self.copy_similar(f, p, bx, by)
+            {
+                ops.push(COPY_PREV);
+                return;
+            }
+            if let Some(p2) = prev2
+                && self.copy_similar(f, p2, bx, by)
+            {
+                ops.push(COPY_PREV2);
+                return;
+            }
         }
         encode_content(f, w, bx, by, ops, out);
     }
 
     /// Image entière dans un seul chunk : (carte de décodage, données vidéo avec 14 octets de préambule).
-    fn encode_frame(&self, f: &[u8], prev: Option<&[u8]>, prev2: Option<&[u8]>) -> (Vec<u8>, Vec<u8>) {
+    fn encode_frame(&self, f: &mut [u8], prev: Option<&[u8]>, prev2: Option<&[u8]>) -> (Vec<u8>, Vec<u8>) {
         let mut ops = Vec::new();
         let mut out = vec![0u8; VIDEO_HEADER];
         for by in (0..self.h).step_by(8) {
@@ -770,7 +831,7 @@ impl Enc {
 
     /// Image trop grosse : plusieurs chunks, chacun réécrit les blocs que son budget permet ; les autres gardent la page
     /// (opcode « copie de l'image d'avant la dernière »).
-    fn encode_chunks(&self, f: &[u8], prev: Option<&[u8]>, prev2: Option<&[u8]>, budget: usize) -> Vec<(Vec<u8>, Vec<u8>)> {
+    fn encode_chunks(&self, f: &mut [u8], prev: Option<&[u8]>, prev2: Option<&[u8]>, budget: usize) -> Vec<(Vec<u8>, Vec<u8>)> {
         let count = self.w / 8 * (self.h / 8);
         let mut ops = vec![COPY_PREV2; count];
         let mut chunks = Vec::new();
@@ -997,13 +1058,21 @@ fn resample(p: &Pcm, rate: u32) -> Vec<i16> {
     out
 }
 
-/// Image redimensionnée (plus proche voisin) en couleurs 0xRRGGBB.
-fn to_px24(rgba: &[u8], sw: usize, sh: usize, dw: usize, dh: usize) -> Vec<u32> {
+/// Image redimensionnée (plus proche voisin) en couleurs 0xRRGGBB ; avec `letterbox`, la source garde ses proportions
+/// (bandes noires).
+fn to_px24(rgba: &[u8], sw: usize, sh: usize, dw: usize, dh: usize, letterbox: bool) -> Vec<u32> {
     let mut out = vec![0u32; dw * dh];
-    for y in 0..dh {
-        let sy = (y * sh / dh).min(sh - 1);
-        for x in 0..dw {
-            let sx = (x * sw / dw).min(sw - 1);
+    let (iw, ih) = if letterbox {
+        let k = (dw as f64 / sw as f64).min(dh as f64 / sh as f64);
+        (((sw as f64 * k).round() as usize).clamp(1, dw), ((sh as f64 * k).round() as usize).clamp(1, dh))
+    } else {
+        (dw, dh)
+    };
+    let (ox, oy) = ((dw - iw) / 2, (dh - ih) / 2);
+    for y in oy..oy + ih {
+        let sy = ((y - oy) * sh / ih).min(sh - 1);
+        for x in ox..ox + iw {
+            let sx = ((x - ox) * sw / iw).min(sw - 1);
             let p = &rgba[(sy * sw + sx) * 4..];
             out[y * dw + x] = ((p[0] as u32) << 16) | ((p[1] as u32) << 8) | p[2] as u32;
         }
@@ -1161,59 +1230,38 @@ impl PalState {
     }
 }
 
-/// Convertit `video` (avec son `pcm`) en MVE dans `dest`. Le fichier partiel est supprimé en cas d'échec ou d'annulation.
-pub fn encode_to_file(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: Options, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<()> {
-    let r = encode_inner(video, pcm, dest, opts, done, total, cancel);
-    if r.is_err() {
-        let _ = std::fs::remove_file(dest);
+/// Écrivain qui ne garde rien et compte les octets (mesure de la taille d'un encodage).
+struct Counter(u64);
+
+impl Write for Counter {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        self.0 += b.len() as u64;
+        Ok(b.len())
     }
-    r
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
-fn encode_inner(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: Options, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<()> {
-    let n = video.frame_count();
-    if n == 0 {
-        bail!("vidéo vide");
-    }
-    let (sw, sh) = (video.width(), video.height());
-    let (w, h) = ((sw & !7).max(8), (sh & !7).max(8));
-    let fps = video.fps();
-    total.store(n * 2, Ordering::Relaxed);
+/// Image indexée avec la palette qu'elle introduit, si elle en change.
+type Indexed = (Vec<u8>, Option<Vec<Rgb>>);
 
-    // Passe 1 : 32 images réparties sur la vidéo choisissent la palette.
-    let wanted: Vec<usize> = (0..32.min(n)).map(|k| k * n / 32.min(n)).collect();
-    let mut samples = Vec::new();
-    let mut dec = VideoDecoder::new(video);
-    dec.seek_to(0);
-    for i in 0..n {
-        if cancel.load(Ordering::Relaxed) {
-            bail!("{}", crate::i18n::tr("c.cancelled"));
-        }
-        if !dec.step(video) {
-            break;
-        }
-        if wanted.contains(&i) {
-            samples.push(dec.rgba());
-        }
-        done.store(i + 1, Ordering::Relaxed);
-    }
-    let pal = build_palette(&samples);
-    drop(samples);
-    let mut state = PalState::new(pal.clone());
+/// Ce qui est commun à tous les passages d'écriture.
+struct Stream<'a> {
+    w: usize,
+    h: usize,
+    fps: f64,
+    frames: usize,
+    init_pal: &'a [Rgb],
+    audio: Option<&'a [i16]>,
+    ach: usize,
+    allow_motion: bool,
+}
 
-    // Audio : 22050 Hz, mono ou stéréo, DPCM.
-    let (audio, ach): (Option<Vec<i16>>, usize) = match pcm.filter(|p| p.frames() > 0) {
-        Some(p) => (Some(resample(p, AUDIO_RATE)), p.channels.clamp(1, 2) as usize),
-        None => (None, 1),
-    };
-    let audio = audio.map(|a| {
-        // Plus de deux canaux : on garde les deux premiers.
-        let src_ch = pcm.map_or(1, |p| p.channels.max(1) as usize);
-        if src_ch > 2 { a.chunks(src_ch).flat_map(|c| [c[0], c[1.min(c.len() - 1)]]).collect() } else { a }
-    });
-
-    let file = std::fs::File::create(dest).map_err(|e| anyhow!("{} : {e}", dest.display()))?;
-    let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+/// Écrit tout le flux MVE. `next(j)` donne l'image `j` ; `step` est appelé après chaque image.
+fn write_stream<W: Write>(out: &mut W, st: &Stream, tol: i32, next: &mut dyn FnMut(usize) -> Result<Indexed>, step: &mut dyn FnMut(usize) -> Result<()>) -> Result<()> {
+    let (w, h, fps) = (st.w, st.h, st.fps);
     out.write_all(b"Interplay MVE File\x1a\0")?;
     out.write_all(&[0x1A, 0x00, 0x00, 0x01, 0x33, 0x11])?;
 
@@ -1229,58 +1277,67 @@ fn encode_inner(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: Options, do
         bufs.extend((v as u16).to_le_bytes());
     }
     p.extend(opcode(0x05, 2, &bufs)?);
-    p.extend(palette_opcode(&pal)?);
+    p.extend(palette_opcode(st.init_pal)?);
     p.extend(opcode(0x01, 0, &[])?);
-    chunk(&mut out, 2, &p)?;
+    chunk(out, 2, &p)?;
 
     let mut framer = None;
-    if let Some(a) = &audio {
+    if let Some(a) = st.audio {
         let mut ap = Vec::new();
-        let flags: u16 = (if ach == 2 { 1 } else { 0 }) | 2 | 4;
+        let flags: u16 = (if st.ach == 2 { 1 } else { 0 }) | 2 | 4;
         ap.extend(0u16.to_le_bytes());
         ap.extend(flags.to_le_bytes());
         ap.extend((AUDIO_RATE as u16).to_le_bytes());
-        ap.extend((AUDIO_RATE * ach as u32 * 2).to_le_bytes());
+        ap.extend((AUDIO_RATE * st.ach as u32 * 2).to_le_bytes());
         let mut c = opcode(0x03, 1, &ap)?;
         c.extend(opcode(0x01, 0, &[])?);
-        chunk(&mut out, 0, &c)?;
-        let mut f = AudioFramer { samples: a, channels: ach, rate: AUDIO_RATE, fps, offset: 0, index: 0, seq: 0 };
+        chunk(out, 0, &c)?;
+        let mut f = AudioFramer { samples: a, channels: st.ach, rate: AUDIO_RATE, fps, offset: 0, index: 0, seq: 0 };
         // Les lecteurs jouent le son depuis un tampon d'environ une seconde rempli en avance sur l'image.
         let lead = ((fps.ceil() as i64) - 1).clamp(1, MAX_AUDIO_LEAD);
         for _ in 0..lead {
             if let Some(op) = f.next() {
                 let mut c = op;
                 c.extend(opcode(0x01, 0, &[])?);
-                chunk(&mut out, 1, &c)?;
+                chunk(out, 1, &c)?;
             }
         }
         framer = Some(f);
     }
 
-    // Passe 2 : images.
     let mut enc = Enc::new(w, h);
-    enc.allow_motion = opts.profile != Profile::Old;
+    enc.allow_motion = st.allow_motion;
+    enc.tol = tol;
+    enc.pal = st.init_pal.to_vec();
     let (mut prev, mut prev2): (Option<Vec<u8>>, Option<Vec<u8>>) = (None, None);
-    dec.seek_to(0);
-    for i in 0..n {
-        if cancel.load(Ordering::Relaxed) {
-            bail!("{}", crate::i18n::tr("c.cancelled"));
+    for i in 0..st.frames {
+        let (mut frame, new_pal) = next(i)?;
+        if let Some(p) = &new_pal {
+            enc.pal = p.clone();
         }
-        if !dec.step(video) {
-            break;
-        }
-        let (frame, new_pal) = state.map(&to_px24(&dec.rgba(), sw, sh, w, h), w, opts.dither);
         let ctx = FrameCtx {
             number: ((i + 1) & 0xFFFF) as u16,
             bx: w / 8,
             by: h / 8,
             apply_palette: i == 0 || new_pal.is_some(),
-            palette: new_pal.as_ref().map(|p| palette_opcode(p)).transpose()?,
             timer: if i == 0 { Some(opcode(0x02, 0, &timer_payload(fps))?) } else { None },
+            palette: new_pal.as_ref().map(|p| palette_opcode(p)).transpose()?,
             audio: framer.as_mut().and_then(|f| f.next()),
         };
-        // Image identique à la précédente : pas de données vidéo (comme les films d'origine), seulement le son et l'envoi du tampon.
-        if prev.as_deref() == Some(&frame[..]) {
+        let identical = |f: &[u8], pr: &Option<Vec<u8>>| pr.as_deref() == Some(f);
+        let mut skip = identical(&frame, &prev);
+        let mut encoded = None;
+        if !skip {
+            let (map, data) = enc.encode_frame(&mut frame, prev.as_deref(), prev2.as_deref());
+            // Avec tolérance, des copies approximatives peuvent rendre l'image identique à la précédente.
+            if tol > 0 && identical(&frame, &prev) {
+                skip = true;
+            } else {
+                encoded = Some((map, data));
+            }
+        }
+        if skip {
+            // Image identique à la précédente : pas de données vidéo (comme les films d'origine), seulement le son et l'envoi du tampon.
             let mut p = Vec::new();
             if let Some(pal) = &ctx.palette {
                 p.extend(pal);
@@ -1291,28 +1348,28 @@ fn encode_inner(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: Options, do
             p.extend(opcode(0x04, 0, &[])?);
             p.extend(opcode(0x07, 1, &send_buffer(ctx.apply_palette))?);
             p.extend(opcode(0x01, 0, &[])?);
-            chunk(&mut out, 3, &p)?;
-            done.store(n + i + 1, Ordering::Relaxed);
-            continue;
-        }
-        let overhead = CHUNK_OVERHEAD + ctx.timer.as_ref().map_or(0, |t| t.len()) + ctx.palette.as_ref().map_or(0, |t| t.len()) + ctx.audio.as_ref().map_or(0, |a| a.len());
-        let (map, mut data) = enc.encode_frame(&frame, prev.as_deref(), prev2.as_deref());
-        if map.len() <= MAX_PAYLOAD && data.len() <= MAX_PAYLOAD && overhead + map.len() + data.len() <= MAX_PAYLOAD {
-            frame_chunk(&mut out, &ctx, &map, &mut data, true, true)?;
-        } else {
-            let budget = (MAX_PAYLOAD as i64 - overhead as i64 - ((w / 8 * (h / 8) + 1) / 2) as i64).max(0) as usize;
-            if budget < 64 {
-                bail!("image trop grande pour le format MVE");
+            chunk(out, 3, &p)?;
+        } else if let Some((map, mut data)) = encoded {
+            let overhead = CHUNK_OVERHEAD + ctx.timer.as_ref().map_or(0, |t| t.len()) + ctx.palette.as_ref().map_or(0, |t| t.len()) + ctx.audio.as_ref().map_or(0, |a| a.len());
+            if map.len() <= MAX_PAYLOAD && data.len() <= MAX_PAYLOAD && overhead + map.len() + data.len() <= MAX_PAYLOAD {
+                frame_chunk(out, &ctx, &map, &mut data, true, true)?;
+            } else {
+                let budget = (MAX_PAYLOAD as i64 - overhead as i64 - ((w / 8 * (h / 8) + 1) / 2) as i64).max(0) as usize;
+                if budget < 64 {
+                    bail!("image trop grande pour le format MVE");
+                }
+                // Le tampon de travail contient déjà d'éventuelles copies approximatives : ce sont ces pixels que le lecteur
+                // affichera, et les blocs les réencodent à l'identique (ils sont maintenant exacts).
+                let chunks = enc.encode_chunks(&mut frame, prev.as_deref(), prev2.as_deref(), budget);
+                let last = chunks.len() - 1;
+                for (k, (m, mut d)) in chunks.into_iter().enumerate() {
+                    frame_chunk(out, &ctx, &m, &mut d, k == 0, k == last)?;
+                }
             }
-            let chunks = enc.encode_chunks(&frame, prev.as_deref(), prev2.as_deref(), budget);
-            let last = chunks.len() - 1;
-            for (k, (m, mut d)) in chunks.into_iter().enumerate() {
-                frame_chunk(&mut out, &ctx, &m, &mut d, k == 0, k == last)?;
-            }
+            prev2 = prev.take();
+            prev = Some(frame);
         }
-        prev2 = prev.take();
-        prev = Some(frame);
-        done.store(n + i + 1, Ordering::Relaxed);
+        step(i)?;
     }
 
     // Le son qui reste après la dernière image : chaque tranche avec un opcode de cadence et un envoi du tampon.
@@ -1322,11 +1379,211 @@ fn encode_inner(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: Options, do
             c.extend(opcode(0x04, 0, &[])?);
             c.extend(opcode(0x07, 1, &send_buffer(false))?);
             c.extend(opcode(0x01, 0, &[])?);
-            chunk(&mut out, 3, &c)?;
+            chunk(out, 3, &c)?;
         }
     }
-    chunk(&mut out, 4, &[])?;
-    chunk(&mut out, 5, &opcode(0x00, 0, &[])?)?;
+    chunk(out, 4, &[])?;
+    chunk(out, 5, &opcode(0x00, 0, &[])?)?;
     out.flush()?;
+    Ok(())
+}
+
+/// Lecteur séquentiel des images de la source (les indices demandés ne décroissent pas).
+struct Reader<'a> {
+    video: &'a Video,
+    dec: VideoDecoder,
+    cur: Option<(usize, Vec<u8>)>,
+}
+
+impl<'a> Reader<'a> {
+    fn new(video: &'a Video) -> Self {
+        let mut dec = VideoDecoder::new(video);
+        dec.seek_to(0);
+        Reader { video, dec, cur: None }
+    }
+
+    fn get(&mut self, s: usize) -> &[u8] {
+        if self.cur.as_ref().is_none_or(|c| c.0 != s) {
+            while self.dec.position() <= s {
+                if !self.dec.step(self.video) {
+                    break;
+                }
+            }
+            self.cur = Some((s, self.dec.rgba()));
+        }
+        &self.cur.as_ref().unwrap().1
+    }
+}
+
+/// Convertit `video` (avec son `pcm`) en MVE dans `dest`. Le fichier partiel est supprimé en cas d'échec ou d'annulation.
+pub fn encode_to_file(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: Options, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<()> {
+    let r = encode_inner(video, pcm, dest, opts, done, total, cancel);
+    if r.is_err() {
+        let _ = std::fs::remove_file(dest);
+    }
+    r
+}
+
+fn check(cancel: &AtomicBool) -> Result<()> {
+    if cancel.load(Ordering::Relaxed) {
+        bail!("{}", crate::i18n::tr("c.cancelled"));
+    }
+    Ok(())
+}
+
+/// Image RGBA de la taille de sortie (pour l'échantillonnage de la palette).
+fn to_rgba_like(rgba: &[u8], sw: usize, sh: usize, w: usize, h: usize, letterbox: bool) -> Vec<u8> {
+    to_px24(rgba, sw, sh, w, h, letterbox).iter().flat_map(|&c| [(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]).collect()
+}
+
+fn encode_inner(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: Options, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<()> {
+    let n_src = video.frame_count();
+    if n_src == 0 {
+        bail!("vidéo vide");
+    }
+    let (sw, sh) = (video.width(), video.height());
+    let first = opts.first.max(1) - 1;
+    let last = if opts.last == 0 { n_src - 1 } else { (opts.last - 1).min(n_src - 1) };
+    if first > last {
+        bail!("plage d'images vide");
+    }
+    let count_src = last - first + 1;
+    let src_fps = video.fps();
+    let out_fps = if opts.fps > 0.0 { opts.fps.clamp(1.0, 60.0) } else { src_fps };
+    let n_out = if (out_fps - src_fps).abs() < 1e-6 { count_src } else { ((count_src as f64 * out_fps / src_fps).round() as usize).max(1) };
+    // Image source de chaque image de sortie.
+    let src_of = |j: usize| (first + (j as f64 * src_fps / out_fps) as usize).min(last);
+
+    // Dimensions de sortie : multiples de 8 ; si une seule est donnée, l'autre suit les proportions.
+    let (dw, dh) = match (opts.width, opts.height) {
+        (0, 0) => (sw, sh),
+        (a, 0) => (a, (sh * a / sw).max(8)),
+        (0, b) => ((sw * b / sh).max(8), b),
+        (a, b) => (a, b),
+    };
+    let (w, h) = ((dw & !7).clamp(8, 4096), (dh & !7).clamp(8, 4096));
+
+    let goal_bytes = match opts.goal {
+        Goal::None => None,
+        Goal::SizeMiB(m) => Some((m * 1_048_576.0) as u64),
+        Goal::RateKiBs(r) => Some((r * 1024.0 * n_out as f64 / out_fps) as u64),
+    };
+    // Une cible de taille demande plusieurs essais : les images indexées sont gardées en mémoire.
+    if goal_bytes.is_some() && n_out as u64 * (w * h) as u64 > 1_500_000_000 {
+        bail!("{}", crate::i18n::tr("c.mve_goal_big"));
+    }
+    let passes = if goal_bytes.is_some() { 10 } else { 2 };
+    total.store(n_out * passes, Ordering::Relaxed);
+    done.store(0, Ordering::Relaxed);
+
+    // Passe 1 : 32 images réparties choisissent la palette commune.
+    let wanted: Vec<usize> = (0..32.min(n_out)).map(|k| k * n_out / 32.min(n_out)).collect();
+    let mut samples = Vec::new();
+    let mut reader = Reader::new(video);
+    for j in 0..n_out {
+        check(cancel)?;
+        if wanted.contains(&j) {
+            samples.push(to_rgba_like(reader.get(src_of(j)), sw, sh, w, h, opts.letterbox));
+        }
+        done.store(j + 1, Ordering::Relaxed);
+    }
+    let pal = build_palette(&samples);
+    drop(samples);
+
+    // Audio : la plage choisie (ou le son externe), 22050 Hz, mono ou stéréo, DPCM.
+    let audio_src: Option<Pcm> = if opts.no_audio {
+        None
+    } else if let Some(a) = opts.audio.clone() {
+        Some(a)
+    } else {
+        pcm.filter(|p| p.frames() > 0).map(|p| {
+            let ch = p.channels.max(1) as usize;
+            // Toute la piste, sauf si une plage d'images est choisie.
+            let (a, b) = if first == 0 && last + 1 >= n_src {
+                (0, p.frames())
+            } else {
+                ((((first as f64 / src_fps) * p.rate as f64) as usize).min(p.frames()), ((((last + 1) as f64 / src_fps) * p.rate as f64) as usize).min(p.frames()))
+            };
+            Pcm { samples: std::sync::Arc::new(p.samples[a * ch..b.max(a) * ch].to_vec()), channels: p.channels, rate: p.rate }
+        })
+    };
+    let audio_src = audio_src.filter(|p| p.frames() > 0);
+    let ach = audio_src.as_ref().map_or(1, |p| p.channels.clamp(1, 2) as usize);
+    let audio: Option<Vec<i16>> = audio_src.as_ref().map(|p| {
+        let a = resample(p, AUDIO_RATE);
+        let src_ch = p.channels.max(1) as usize;
+        // Plus de deux canaux : on garde les deux premiers.
+        if src_ch > 2 { a.chunks(src_ch).flat_map(|c| [c[0], c[1]]).collect() } else { a }
+    });
+
+    let stream = Stream { w, h, fps: out_fps, frames: n_out, init_pal: &pal, audio: audio.as_deref(), ach, allow_motion: opts.profile != Profile::Old };
+
+    if let Some(target) = goal_bytes {
+        // Images indexées gardées en mémoire (une seule conversion couleur → palette).
+        let mut state = PalState::new(pal.clone());
+        let mut reader = Reader::new(video);
+        let mut stored: Vec<Indexed> = Vec::with_capacity(n_out);
+        for j in 0..n_out {
+            check(cancel)?;
+            let px = to_px24(reader.get(src_of(j)), sw, sh, w, h, opts.letterbox);
+            stored.push(state.map(&px, w, opts.dither));
+            done.store(n_out + j + 1, Ordering::Relaxed);
+        }
+        let base = n_out * 2;
+        let mut pass = 0usize;
+        let mut measure = |tol: i32| -> Result<u64> {
+            let mut c = Counter(0);
+            let off = base + pass * n_out;
+            pass += 1;
+            write_stream(&mut c, &stream, tol, &mut |j| Ok(stored[j].clone()), &mut |j| {
+                check(cancel)?;
+                done.store((off + j + 1).min(n_out * passes), Ordering::Relaxed);
+                Ok(())
+            })?;
+            Ok(c.0)
+        };
+        let max_tol = 32;
+        let tol = if measure(0)? <= target {
+            0
+        } else if measure(max_tol)? > target {
+            max_tol
+        } else {
+            let (mut lo, mut hi) = (0, max_tol);
+            while hi - lo > 1 {
+                let mid = (lo + hi) / 2;
+                if measure(mid)? <= target {
+                    hi = mid
+                } else {
+                    lo = mid
+                }
+            }
+            hi
+        };
+        let file = std::fs::File::create(dest).map_err(|e| anyhow!("{} : {e}", dest.display()))?;
+        let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+        write_stream(&mut out, &stream, tol, &mut |j| Ok(stored[j].clone()), &mut |_| check(cancel))?;
+        done.store(n_out * passes, Ordering::Relaxed);
+        return Ok(());
+    }
+
+    // Sans cible : un seul passage, les images sont converties au fil de l'eau.
+    let file = std::fs::File::create(dest).map_err(|e| anyhow!("{} : {e}", dest.display()))?;
+    let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
+    let mut state = PalState::new(pal.clone());
+    let mut reader = Reader::new(video);
+    write_stream(
+        &mut out,
+        &stream,
+        0,
+        &mut |j| {
+            let px = to_px24(reader.get(src_of(j)), sw, sh, w, h, opts.letterbox);
+            Ok(state.map(&px, w, opts.dither))
+        },
+        &mut |j| {
+            check(cancel)?;
+            done.store(n_out + j + 1, Ordering::Relaxed);
+            Ok(())
+        },
+    )?;
     Ok(())
 }

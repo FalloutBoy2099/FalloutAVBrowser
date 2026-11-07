@@ -363,6 +363,14 @@ impl Tree {
         self.rebuild();
     }
 
+    /// Fichiers affichés d'un dossier, qui est chargé s'il ne l'était pas encore.
+    pub fn files_in(&mut self, dir: &Path) -> Vec<PathBuf> {
+        if let Some(n) = Self::find_mut(&mut self.roots, dir) {
+            n.load();
+        }
+        self.files_of(dir)
+    }
+
     pub fn files_of(&self, dir: &Path) -> Vec<PathBuf> {
         Self::find(&self.roots, dir).map(|n| ordered_files(&n.files, self.sort, self.descending, &self.filter, (self.show_audio, self.show_video)).iter().map(|f| f.path.clone()).collect()).unwrap_or_default()
     }
