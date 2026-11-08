@@ -273,7 +273,7 @@ m.all_dirs=Az összes irány megjelenítése
 # --- FalloutAVBrowser
 av.about_based=Az ACM-dekódoló a libacm portja.
 av.about_keys=Szóköz: lejátszás / szünet\nBalra / Jobbra: ugrás 5 mp-et\nFel / Le, Page Up / Page Down: előző / következő fájl\nHome / End: első / utolsó fájl\nF: igazítás   + / −: nagyítás   Enter: 100 %\nT: mappafa   I: tulajdonságok   F5: frissítés\nCtrl+N / Ctrl+O / Ctrl+D: megnyitás   Ctrl+L: aktuális mappa\nF11: teljes képernyő
-av.assoc_audio=Hangfájlok társítása (.acm, .wav, .mp3)
+av.assoc_audio=Hangfájlok társítása (.acm)
 av.assoc_video=Videófájlok társítása (.mve, .bik)
 av.audio_track=Hangsáv
 av.auto_next=A következő fájl automatikus lejátszása

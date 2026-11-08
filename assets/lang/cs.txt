@@ -273,7 +273,7 @@ m.all_dirs=Zobrazit všechny směry
 # --- FalloutAVBrowser
 av.about_based=Dekodér ACM je portován z libacm.
 av.about_keys=Mezerník: přehrát / pozastavit\nVlevo / Vpravo: posun o 5 s\nNahoru / Dolů, Page Up / Page Down: předchozí / další soubor\nHome / End: první / poslední soubor\nF: přizpůsobit   + / −: zoom   Enter: 100 %\nT: strom složek   I: vlastnosti   F5: obnovit\nCtrl+N / Ctrl+O / Ctrl+D: otevřít   Ctrl+L: aktuální složka\nF11: celá obrazovka
-av.assoc_audio=Přiřadit zvukové soubory (.acm, .wav, .mp3)
+av.assoc_audio=Přiřadit zvukové soubory (.acm)
 av.assoc_video=Přiřadit video soubory (.mve, .bik)
 av.audio_track=Zvuková stopa
 av.auto_next=Automaticky přehrát další soubor

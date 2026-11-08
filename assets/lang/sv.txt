@@ -273,7 +273,7 @@ m.all_dirs=Visa alla riktningar
 # --- FalloutAVBrowser
 av.about_based=ACM-avkodaren är portad från libacm.
 av.about_keys=Blanksteg: spela / paus\nVänster / Höger: hoppa 5 s\nUpp / Ner, Page Up / Page Down: föregående / nästa fil\nHome / End: första / sista filen\nF: anpassa   + / −: zoom   Enter: 100 %\nT: mappträd   I: egenskaper   F5: uppdatera\nCtrl+N / Ctrl+O / Ctrl+D: öppna   Ctrl+L: aktuell mapp\nF11: helskärm
-av.assoc_audio=Associera ljudfiler (.acm, .wav, .mp3)
+av.assoc_audio=Associera ljudfiler (.acm)
 av.assoc_video=Associera videofiler (.mve, .bik)
 av.audio_track=Ljudspår
 av.auto_next=Spela nästa fil automatiskt

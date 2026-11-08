@@ -273,7 +273,7 @@ m.all_dirs=Alle richtingen tonen
 # --- FalloutAVBrowser
 av.about_based=ACM-decoder overgenomen van libacm.
 av.about_keys=Spatie: afspelen / pauzeren\nLinks / Rechts: 5 s verspringen\nOmhoog / Omlaag, Page Up / Page Down: vorig / volgend bestand\nHome / End: eerste / laatste bestand\nF: aanpassen   + / −: zoomen   Enter: 100 %\nT: mappenboom   I: eigenschappen   F5: vernieuwen\nCtrl+N / Ctrl+O / Ctrl+D: openen   Ctrl+L: huidige map\nF11: volledig scherm
-av.assoc_audio=Audiobestanden koppelen (.acm, .wav, .mp3)
+av.assoc_audio=Audiobestanden koppelen (.acm)
 av.assoc_video=Videobestanden koppelen (.mve, .bik)
 av.audio_track=Audiospoor
 av.auto_next=Volgend bestand automatisch afspelen

@@ -273,7 +273,7 @@ m.all_dirs=显示所有方向
 # --- FalloutAVBrowser
 av.about_based=ACM 解码器移植自 libacm。
 av.about_keys=空格：播放 / 暂停\n左 / 右：快进 / 快退 5 秒\n上 / 下、Page Up / Page Down：上一个 / 下一个文件\nHome / End：第一个 / 最后一个文件\nF：适应窗口   + / −：缩放   Enter：100 %\nT：文件夹树   I：属性   F5：刷新\nCtrl+N / Ctrl+O / Ctrl+D：打开   Ctrl+L：当前文件夹\nF11：全屏
-av.assoc_audio=关联音频文件 (.acm, .wav, .mp3)
+av.assoc_audio=关联音频文件 (.acm)
 av.assoc_video=关联视频文件 (.mve, .bik)
 av.audio_track=音轨
 av.auto_next=自动播放下一个文件

@@ -273,7 +273,7 @@ m.all_dirs=Vis alle retninger
 # --- FalloutAVBrowser
 av.about_based=ACM-dekoderen er overført fra libacm.
 av.about_keys=Mellemrum: afspil / pause\nVenstre / Højre: spol 5 s\nOp / Ned, Page Up / Page Down: forrige / næste fil\nHome / End: første / sidste fil\nF: tilpas   + / −: zoom   Enter: 100 %\nT: mappetræ   I: egenskaber   F5: opdater\nCtrl+N / Ctrl+O / Ctrl+D: åbn   Ctrl+L: aktuel mappe\nF11: fuld skærm
-av.assoc_audio=Tilknyt lydfiler (.acm, .wav, .mp3)
+av.assoc_audio=Tilknyt lydfiler (.acm)
 av.assoc_video=Tilknyt videofiler (.mve, .bik)
 av.audio_track=Lydspor
 av.auto_next=Afspil næste fil automatisk

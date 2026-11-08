@@ -15,11 +15,7 @@ pub struct FileType {
     pub description: &'static str,
 }
 
-pub const AUDIO: [FileType; 3] = [
-    FileType { ext: "acm", description: "Interplay ACM audio" },
-    FileType { ext: "wav", description: "WAV audio" },
-    FileType { ext: "mp3", description: "MP3 audio" },
-];
+pub const AUDIO: [FileType; 1] = [FileType { ext: "acm", description: "Interplay ACM audio" }];
 pub const VIDEO: [FileType; 2] = [FileType { ext: "mve", description: "Interplay MVE video" }, FileType { ext: "bik", description: "Bink video" }];
 
 /// Toutes les extensions gérées (utile pour déclarer les types MIME d'un seul coup).

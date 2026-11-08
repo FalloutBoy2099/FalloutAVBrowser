@@ -30,7 +30,12 @@ impl App {
             return;
         }
         if self.loaded.is_none() {
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, tr("av.hint"), FontId::proportional(16.0), ui.visuals().weak_text_color());
+            // Texte centré, à la ligne quand la zone est trop étroite.
+            let mut job = egui::text::LayoutJob::simple(tr("av.hint"), FontId::proportional(16.0), ui.visuals().weak_text_color(), (rect.width() - 40.0).max(100.0));
+            job.halign = egui::Align::Center;
+            let galley = ui.painter().layout_job(job);
+            let pos = rect.center() - vec2(galley.size().x / 2.0, galley.size().y / 2.0);
+            ui.painter().galley(pos, galley, ui.visuals().weak_text_color());
             return;
         }
         if self.settings.canvas_menu {

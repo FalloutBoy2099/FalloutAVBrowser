@@ -273,7 +273,7 @@ m.all_dirs=Mostra tutte le direzioni
 # --- FalloutAVBrowser
 av.about_based=Decodificatore ACM portato da libacm.
 av.about_keys=Spazio: riproduci / pausa\nSinistra / Destra: salta di 5 s\nSu / Giù, Pag Su / Pag Giù: file precedente / successivo\nHome / Fine: primo / ultimo file\nF: adatta   + / −: zoom   Invio: 100 %\nT: albero cartelle   I: proprietà   F5: aggiorna\nCtrl+N / Ctrl+O / Ctrl+D: apri   Ctrl+L: cartella corrente\nF11: schermo intero
-av.assoc_audio=Associa i file audio (.acm, .wav, .mp3)
+av.assoc_audio=Associa i file audio (.acm)
 av.assoc_video=Associa i file video (.mve, .bik)
 av.audio_track=Traccia audio
 av.auto_next=Riproduci automaticamente il file successivo

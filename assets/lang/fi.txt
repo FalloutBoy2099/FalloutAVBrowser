@@ -273,7 +273,7 @@ m.all_dirs=Näytä kaikki suunnat
 # --- FalloutAVBrowser
 av.about_based=ACM-dekooderi on portattu libacm-kirjastosta.
 av.about_keys=Välilyönti: toista / tauko\nVasen / Oikea: siirry 5 s\nYlös / Alas, Page Up / Page Down: edellinen / seuraava tiedosto\nHome / End: ensimmäinen / viimeinen tiedosto\nF: sovita   + / −: zoomaus   Enter: 100 %\nT: kansiopuu   I: ominaisuudet   F5: päivitä\nCtrl+N / Ctrl+O / Ctrl+D: avaa   Ctrl+L: nykyinen kansio\nF11: koko näyttö
-av.assoc_audio=Liitä äänitiedostot (.acm, .wav, .mp3)
+av.assoc_audio=Liitä äänitiedostot (.acm)
 av.assoc_video=Liitä videotiedostot (.mve, .bik)
 av.audio_track=Äänipuoli
 av.auto_next=Toista seuraava tiedosto automaattisesti

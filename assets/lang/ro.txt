@@ -273,7 +273,7 @@ m.all_dirs=Arată toate direcțiile
 # --- FalloutAVBrowser
 av.about_based=Decodorul ACM este portat din libacm.
 av.about_keys=Spațiu: redare / pauză\nStânga / Dreapta: salt de 5 s\nSus / Jos, Page Up / Page Down: fișierul anterior / următor\nHome / End: primul / ultimul fișier\nF: potrivire   + / −: zoom   Enter: 100 %\nT: arborele de foldere   I: proprietăți   F5: reîmprospătare\nCtrl+N / Ctrl+O / Ctrl+D: deschidere   Ctrl+L: folderul curent\nF11: ecran complet
-av.assoc_audio=Asociază fișierele audio (.acm, .wav, .mp3)
+av.assoc_audio=Asociază fișierele audio (.acm)
 av.assoc_video=Asociază fișierele video (.mve, .bik)
 av.audio_track=Pistă audio
 av.auto_next=Redă automat fișierul următor

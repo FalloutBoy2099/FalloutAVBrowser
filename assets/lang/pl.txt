@@ -273,7 +273,7 @@ m.all_dirs=Pokaż wszystkie kierunki
 # --- FalloutAVBrowser
 av.about_based=Dekoder ACM przeniesiony z libacm.
 av.about_keys=Spacja: odtwarzaj / pauza\nLewo / Prawo: przewiń o 5 s\nGóra / Dół, Page Up / Page Down: poprzedni / następny plik\nHome / End: pierwszy / ostatni plik\nF: dopasuj   + / −: powiększenie   Enter: 100 %\nT: drzewo folderów   I: właściwości   F5: odśwież\nCtrl+N / Ctrl+O / Ctrl+D: otwórz   Ctrl+L: bieżący folder\nF11: pełny ekran
-av.assoc_audio=Skojarz pliki audio (.acm, .wav, .mp3)
+av.assoc_audio=Skojarz pliki audio (.acm)
 av.assoc_video=Skojarz pliki wideo (.mve, .bik)
 av.audio_track=Ścieżka dźwiękowa
 av.auto_next=Odtwarzaj automatycznie następny plik
