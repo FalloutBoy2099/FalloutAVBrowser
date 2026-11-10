@@ -1,4 +1,5 @@
-//! Mémorisation de la taille et de la position de la fenêtre (fichier texte `window.txt`).
+//! Mémorisation de la taille et de la position de la fenêtre (valeurs `window.*` du magasin de préférences, voir `store`).
+//! Au premier lancement, reprise de l'ancien fichier texte `window.txt`.
 
 use std::path::PathBuf;
 
@@ -29,7 +30,13 @@ fn pair(v: &str) -> Option<[f32; 2]> {
 impl WinPrefs {
     pub fn load() -> WinPrefs {
         let mut w = WinPrefs::default();
-        let Some(text) = file().and_then(|f| std::fs::read_to_string(f).ok()) else { return w };
+        let stored = crate::store::get_all();
+        let text: String = if stored.keys().any(|k| k.starts_with("window.")) {
+            stored.iter().filter_map(|(k, v)| k.strip_prefix("window.").map(|k| format!("{k}={v}\n"))).collect()
+        } else {
+            let Some(text) = file().and_then(|f| std::fs::read_to_string(f).ok()) else { return w };
+            text
+        };
         for line in text.lines() {
             let Some((k, v)) = line.split_once('=') else { continue };
             match k.trim() {
@@ -44,17 +51,13 @@ impl WinPrefs {
     }
 
     pub fn save(&self) {
-        let Some(f) = file() else { return };
-        if let Some(d) = f.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
-        let mut s = format!("remember_size={}\nremember_pos={}\n", self.remember_size as u8, self.remember_pos as u8);
+        let mut items = vec![("window.remember_size".to_string(), (self.remember_size as u8).to_string()), ("window.remember_pos".to_string(), (self.remember_pos as u8).to_string())];
         if let Some(v) = self.size {
-            s += &format!("size={},{}\n", v[0], v[1]);
+            items.push(("window.size".to_string(), format!("{},{}", v[0], v[1])));
         }
         if let Some(v) = self.pos {
-            s += &format!("pos={},{}\n", v[0], v[1]);
+            items.push(("window.pos".to_string(), format!("{},{}", v[0], v[1])));
         }
-        let _ = std::fs::write(f, s);
+        crate::store::set_many(&items);
     }
 }

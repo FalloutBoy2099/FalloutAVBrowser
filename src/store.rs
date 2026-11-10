@@ -1,0 +1,178 @@
+//! Stockage des préférences de l'utilisateur : une valeur par réglage.
+//!
+//! * Windows : base de registre, `HKEY_CURRENT_USER\SOFTWARE\FALLOUT\FalloutAVBrowser` (valeurs texte).
+//! * Linux / macOS : fichier `prefs.txt` (`nom=valeur`, une ligne par réglage) dans le dossier de données de l'utilisateur
+//!   (`~/.local/share/FalloutAVBrowser`, `~/Library/Application Support/FalloutAVBrowser`).
+//!
+//! Les structures de réglages sont écrites en JSON : un champ = une valeur ; un champ qui est lui-même une structure donne une
+//! valeur par sous-champ (`conv.rate`).
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use serde_json::Value;
+use std::collections::BTreeMap;
+
+/// Toutes les valeurs enregistrées.
+pub fn get_all() -> BTreeMap<String, String> {
+    imp::get_all()
+}
+
+/// Écrit (ou remplace) ces valeurs ; les autres ne sont pas touchées.
+pub fn set_many(items: &[(String, String)]) {
+    imp::set_many(items);
+}
+
+/// Écrit une structure : un champ = une valeur (un champ-structure : une valeur par sous-champ).
+pub fn save_struct<T: Serialize>(value: &T) {
+    set_many(&to_items(value));
+}
+
+/// Les valeurs à écrire pour une structure.
+pub fn to_items<T: Serialize>(value: &T) -> Vec<(String, String)> {
+    let Ok(Value::Object(map)) = serde_json::to_value(value) else { return Vec::new() };
+    let mut items = Vec::new();
+    for (k, v) in map {
+        match v {
+            Value::Object(sub) => items.extend(sub.into_iter().map(|(sk, sv)| (format!("{k}.{sk}"), sv.to_string()))),
+            v => items.push((k, v.to_string())),
+        }
+    }
+    items
+}
+
+/// Relit une structure : les valeurs absentes ou illisibles gardent leur valeur par défaut. `None` si rien n'est enregistré
+/// (premier lancement : l'appelant peut alors reprendre d'anciens réglages).
+pub fn load_struct<T: Serialize + DeserializeOwned + Default>() -> Option<T> {
+    from_items(&get_all())
+}
+
+/// Reconstruit une structure à partir de valeurs enregistrées.
+pub fn from_items<T: Serialize + DeserializeOwned + Default>(stored: &BTreeMap<String, String>) -> Option<T> {
+    let Ok(Value::Object(base)) = serde_json::to_value(T::default()) else { return None };
+    let mut map = base;
+    let mut any = false;
+    for (name, text) in stored {
+        let Ok(v) = serde_json::from_str::<Value>(text) else { continue };
+        let before = map.clone();
+        match name.split_once('.') {
+            Some((k, sub)) => match map.get_mut(k) {
+                Some(Value::Object(o)) => {
+                    o.insert(sub.to_string(), v);
+                }
+                _ => continue,
+            },
+            None => {
+                if !map.contains_key(name) {
+                    continue;
+                }
+                map.insert(name.clone(), v);
+            }
+        }
+        // Une valeur qui ne convient pas au type du champ est écartée.
+        if serde_json::from_value::<T>(Value::Object(map.clone())).is_err() {
+            map = before;
+        } else {
+            any = true;
+        }
+    }
+    if !any {
+        return None;
+    }
+    serde_json::from_value(Value::Object(map)).ok()
+}
+
+/// Valeur texte simple (hors structure).
+pub fn get(name: &str) -> Option<String> {
+    get_all().remove(name)
+}
+
+#[cfg(windows)]
+mod imp {
+    use std::collections::BTreeMap;
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegEnumValueW, RegOpenKeyExW, RegSetValueExW};
+
+    const KEY: &str = r"SOFTWARE\FALLOUT\FalloutAVBrowser";
+
+    fn wide(s: &str) -> Vec<u16> {
+        std::ffi::OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    pub fn get_all() -> BTreeMap<String, String> {
+        let mut out = BTreeMap::new();
+        let k = wide(KEY);
+        let mut h: HKEY = std::ptr::null_mut();
+        // SAFETY : pointeurs valides vers des tampons qui vivent pendant les appels ; les tailles passées sont celles des tampons.
+        unsafe {
+            if RegOpenKeyExW(HKEY_CURRENT_USER, k.as_ptr(), 0, KEY_READ, &mut h) != 0 {
+                return out;
+            }
+            let mut index = 0;
+            loop {
+                let mut name = vec![0u16; 16384];
+                let mut name_len = name.len() as u32;
+                let mut data = vec![0u8; 1 << 16];
+                let mut data_len = data.len() as u32;
+                let mut kind = 0u32;
+                let r = RegEnumValueW(h, index, name.as_mut_ptr(), &mut name_len, std::ptr::null(), &mut kind, data.as_mut_ptr(), &mut data_len);
+                index += 1;
+                match r {
+                    0 => {
+                        if kind == REG_SZ {
+                            let units: Vec<u16> = data[..data_len as usize].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+                            out.insert(String::from_utf16_lossy(&name[..name_len as usize]), String::from_utf16_lossy(&units));
+                        }
+                    }
+                    234 => {} // ERROR_MORE_DATA : valeur trop grande, ignorée
+                    _ => break,
+                }
+            }
+            RegCloseKey(h);
+        }
+        out
+    }
+
+    pub fn set_many(items: &[(String, String)]) {
+        let k = wide(KEY);
+        let mut h: HKEY = std::ptr::null_mut();
+        // SAFETY : voir `get_all`.
+        unsafe {
+            if RegCreateKeyExW(HKEY_CURRENT_USER, k.as_ptr(), 0, std::ptr::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, std::ptr::null(), &mut h, std::ptr::null_mut()) != 0 {
+                return;
+            }
+            for (name, value) in items {
+                let (n, v) = (wide(name), wide(value));
+                RegSetValueExW(h, n.as_ptr(), 0, REG_SZ, v.as_ptr() as *const u8, (v.len() * 2) as u32);
+            }
+            RegCloseKey(h);
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod imp {
+    use std::collections::BTreeMap;
+    use std::path::PathBuf;
+
+    fn file() -> Option<PathBuf> {
+        eframe::storage_dir("FalloutAVBrowser").map(|d| d.join("prefs.txt"))
+    }
+
+    pub fn get_all() -> BTreeMap<String, String> {
+        let Some(text) = file().and_then(|f| std::fs::read_to_string(f).ok()) else { return BTreeMap::new() };
+        text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    pub fn set_many(items: &[(String, String)]) {
+        let Some(f) = file() else { return };
+        let mut all = get_all();
+        for (k, v) in items {
+            all.insert(k.clone(), v.clone());
+        }
+        if let Some(d) = f.parent() {
+            let _ = std::fs::create_dir_all(d);
+        }
+        let text: String = all.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
+        let _ = std::fs::write(f, text);
+    }
+}

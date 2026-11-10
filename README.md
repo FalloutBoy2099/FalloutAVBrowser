@@ -30,6 +30,11 @@ Notes:
 * **Batch**: Ctrl / Shift + click selects several files in the tree; right-click → *Convert the selection…* (or a folder →
   *Convert this folder…*). Files that do not fit the chosen format (no sound, no picture) are skipped; an error does not stop
   the others. Output goes next to each original unless a folder is chosen.
+* **Preferences** are stored one value per setting: on Windows in the registry,
+  `HKEY_CURRENT_USER\SOFTWARE\FALLOUT\FalloutAVBrowser` (the window size and position as `window.*`, the conversion
+  settings as `conv.*`); on Linux and macOS in `prefs.txt` (`name=value`) in the user data folder
+  (`~/.local/share/FalloutAVBrowser`, `~/Library/Application Support/FalloutAVBrowser`). The old `app.ron` / `window.txt`
+  files are read once, at the first start, to carry the settings over.
 * **View menu**: *Auto-play video / audio* start playback when a file is shown; *Show compatible videos / audio* list the
   video (MVE, BIK) and audio (ACM, WAV, MP3) files in the tree.
 

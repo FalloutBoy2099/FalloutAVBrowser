@@ -191,7 +191,8 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, initial: Option<PathBuf>) -> App {
-        let settings: Settings = cc.storage.and_then(|s| eframe::get_value(s, SETTINGS_KEY)).unwrap_or_default();
+        // Registre (Windows) ou fichier de préférences ; au premier lancement, reprise de l'ancien fichier `app.ron`.
+        let settings: Settings = crate::store::load_struct().or_else(|| cc.storage.and_then(|s| eframe::get_value(s, SETTINGS_KEY))).unwrap_or_default();
         let forced = std::env::var("FAV_LANG").ok().and_then(|c| Lang::ALL.iter().copied().find(|l| l.code() == c.to_lowercase()));
         i18n::set_lang(forced.or(settings.lang).unwrap_or_else(Lang::detect));
         let (tx, rx) = channel();
@@ -832,7 +833,7 @@ impl App {
 impl eframe::App for App {
     fn save(&mut self, storage: &mut dyn eframe::Storage) {
         self.settings.conv = self.conv.s.clone();
-        eframe::set_value(storage, SETTINGS_KEY, &self.settings);
+        crate::store::save_struct(&self.settings);
         self.win.save();
         // eframe relit toujours cette clé au démarrage : on la neutralise, la géométrie est gérée par WinPrefs.
         storage.set_string("window", String::new());
