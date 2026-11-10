@@ -34,7 +34,8 @@ impl App {
             let mut job = egui::text::LayoutJob::simple(tr("av.hint"), FontId::proportional(16.0), ui.visuals().weak_text_color(), (rect.width() - 40.0).max(100.0));
             job.halign = egui::Align::Center;
             let galley = ui.painter().layout_job(job);
-            let pos = rect.center() - vec2(galley.size().x / 2.0, galley.size().y / 2.0);
+            // Avec un alignement centré, le rectangle du texte est déjà centré sur son point d'ancrage.
+            let pos = rect.center() - galley.rect.center().to_vec2();
             ui.painter().galley(pos, galley, ui.visuals().weak_text_color());
             return;
         }
