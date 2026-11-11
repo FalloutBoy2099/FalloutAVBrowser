@@ -298,6 +298,27 @@ impl App {
         ctx.set_fonts(fonts);
     }
 
+    /// Efface les préférences enregistrées (après confirmation) et revient aux réglages par défaut.
+    pub(crate) fn reset_preferences(&mut self, ctx: &egui::Context) {
+        let ok = rfd::MessageDialog::new().set_title(tr("m.reset_prefs")).set_description(tr("m.reset_confirm")).set_buttons(rfd::MessageButtons::YesNo).show() == rfd::MessageDialogResult::Yes;
+        if !ok {
+            return;
+        }
+        crate::store::clear();
+        let (dir, favs) = (self.settings.last_dir.clone(), Vec::<PathBuf>::new());
+        self.settings = Settings { last_dir: dir, favorites: favs, ..Settings::default() };
+        self.conv = ConvertUi::new(self.settings.conv.clone());
+        self.win = crate::winprefs::WinPrefs::default();
+        i18n::set_lang(Lang::detect());
+        ctx.set_theme(self.settings.theme.preference());
+        self.out.set_volume(self.settings.volume);
+        self.out.set_speed(self.settings.speed);
+        self.sync_loop();
+        self.apply_view_options();
+        self.tree.relabel();
+        self.toast(tr("m.reset_done"));
+    }
+
     pub(crate) fn set_language(&mut self, l: Lang) {
         self.settings.lang = Some(l);
         i18n::set_lang(l);

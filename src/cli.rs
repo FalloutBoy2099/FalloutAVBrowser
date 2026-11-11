@@ -73,7 +73,7 @@ fn run_inner(args: &[String]) -> anyhow::Result<()> {
             let s = ConvSettings { target, rate: num(4), channels: num(5) as u8, normalize: num(6) == 1, ..Default::default() };
             let source = Source { path: path.to_path_buf(), pcm: l.pcm, video: l.video, frame: 0, batch: None };
             let name = path.file_stem().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-            let job = Job { source, s, out_dir: a(3)?.into(), name, start: 0.0, end: 0.0, frame_first: 1, frame_last: 5, frame_step: 2, ext_audio: None };
+            let job = Job { source, s, out_dir: a(3)?.into(), name, start: 0.0, end: 0.0, frame_first: if target == Target::Sequence { 1 } else { 0 }, frame_last: if target == Target::Sequence { 5 } else { 0 }, frame_step: 2, ext_audio: None };
             let files = crate::convert::run(job, &AtomicUsize::new(0), &AtomicUsize::new(0), &AtomicBool::new(false))?;
             for f in files {
                 println!("{}", f.display());

@@ -81,6 +81,16 @@ pub fn from_items<T: Serialize + DeserializeOwned + Default>(stored: &BTreeMap<S
     serde_json::from_value(Value::Object(map)).ok()
 }
 
+/// Efface toutes les préférences enregistrées, ainsi que les anciens fichiers `app.ron` et `window.txt` (repris au premier
+/// lancement quand rien n'est enregistré : ils ressusciteraient sinon les anciens réglages).
+pub fn clear() {
+    imp::clear();
+    if let Some(d) = eframe::storage_dir("FalloutAVBrowser") {
+        let _ = std::fs::remove_file(d.join("app.ron"));
+        let _ = std::fs::remove_file(d.join("window.txt"));
+    }
+}
+
 /// Valeur texte simple (hors structure).
 pub fn get(name: &str) -> Option<String> {
     get_all().remove(name)
@@ -90,7 +100,7 @@ pub fn get(name: &str) -> Option<String> {
 mod imp {
     use std::collections::BTreeMap;
     use std::os::windows::ffi::OsStrExt;
-    use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegEnumValueW, RegOpenKeyExW, RegSetValueExW};
+    use windows_sys::Win32::System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE, KEY_WRITE, REG_OPTION_NON_VOLATILE, REG_SZ, RegCloseKey, RegCreateKeyExW, RegDeleteValueW, RegEnumValueW, RegOpenKeyExW, RegSetValueExW};
 
     const KEY: &str = r"SOFTWARE\FALLOUT\FalloutAVBrowser";
 
@@ -132,6 +142,22 @@ mod imp {
         out
     }
 
+    pub fn clear() {
+        let names: Vec<String> = get_all().into_keys().collect();
+        let k = wide(KEY);
+        let mut h: HKEY = std::ptr::null_mut();
+        // SAFETY : voir `get_all`.
+        unsafe {
+            if RegOpenKeyExW(HKEY_CURRENT_USER, k.as_ptr(), 0, KEY_SET_VALUE, &mut h) != 0 {
+                return;
+            }
+            for n in names {
+                RegDeleteValueW(h, wide(&n).as_ptr());
+            }
+            RegCloseKey(h);
+        }
+    }
+
     pub fn set_many(items: &[(String, String)]) {
         let k = wide(KEY);
         let mut h: HKEY = std::ptr::null_mut();
@@ -161,6 +187,12 @@ mod imp {
     pub fn get_all() -> BTreeMap<String, String> {
         let Some(text) = file().and_then(|f| std::fs::read_to_string(f).ok()) else { return BTreeMap::new() };
         text.lines().filter_map(|l| l.split_once('=')).map(|(k, v)| (k.to_string(), v.to_string())).collect()
+    }
+
+    pub fn clear() {
+        if let Some(f) = file() {
+            let _ = std::fs::remove_file(f);
+        }
     }
 
     pub fn set_many(items: &[(String, String)]) {

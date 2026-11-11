@@ -48,7 +48,7 @@ impl App {
             ui.menu_button(tr("m.view"), |ui| self.view_menu(ui, &ctx));
             ui.menu_button(tr("m.navigation"), |ui| self.navigation_menu(ui, &ctx));
             ui.menu_button(tr("m.settings"), |ui| self.settings_menu(ui, &ctx));
-            ui.menu_button(tr("m.help"), |ui| self.help_menu(ui));
+            ui.menu_button(tr("m.help"), |ui| self.help_menu(ui, &ctx));
         });
     }
 
@@ -171,7 +171,7 @@ impl App {
         }
     }
 
-    fn help_menu(&mut self, ui: &mut Ui) {
+    fn help_menu(&mut self, ui: &mut Ui, ctx: &egui::Context) {
         let can = crate::assoc::is_supported();
         if item(ui, tr("av.assoc_audio"), "", can) {
             self.associate_files(&crate::assoc::AUDIO);
@@ -180,6 +180,9 @@ impl App {
             self.associate_files(&crate::assoc::VIDEO);
         }
         ui.separator();
+        if item(ui, tr("m.reset_prefs"), "", true) {
+            self.reset_preferences(ctx);
+        }
         if item(ui, tr("m.about"), "F1", true) {
             self.show_about = true;
         }
