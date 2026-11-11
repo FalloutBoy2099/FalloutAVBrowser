@@ -79,25 +79,7 @@ impl AudioFramer<'_> {
         None
     }
 }
-/// Rééchantillonne (linéaire) vers `rate`.
+/// Rééchantillonne vers `rate` (avec filtre passe-bas : voir `crate::resample`).
 pub(super) fn resample(p: &Pcm, rate: u32) -> Vec<i16> {
-    if p.rate == rate || p.rate == 0 {
-        return p.samples.to_vec();
-    }
-    let ch = p.channels.max(1) as usize;
-    let frames = p.frames();
-    let n = (frames as f64 * rate as f64 / p.rate as f64).round() as usize;
-    let step = p.rate as f64 / rate as f64;
-    let mut out = Vec::with_capacity(n * ch);
-    for i in 0..n {
-        let pos = i as f64 * step;
-        let j = (pos as usize).min(frames.saturating_sub(1));
-        let k = (j + 1).min(frames.saturating_sub(1));
-        let t = pos - j as f64;
-        for c in 0..ch {
-            let (a, b) = (p.samples[j * ch + c] as f64, p.samples[k * ch + c] as f64);
-            out.push((a + (b - a) * t).round() as i16);
-        }
-    }
-    out
+    crate::resample::resample_i16(&p.samples, p.channels.max(1) as usize, p.rate, rate)
 }

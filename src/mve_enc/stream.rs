@@ -250,7 +250,51 @@ pub(super) fn write_stream<W: Write>(out: &mut W, st: &Stream, tol: i32, next: &
     Ok(())
 }
 
-/// Lecteur séquentiel des images de la source (les indices demandés ne décroissent pas).
+/// Source d'images pour l'encodeur : une vidéo décodée, ou des images RGBA en mémoire (essais).
+pub trait FrameSource {
+    fn width(&self) -> usize;
+    fn height(&self) -> usize;
+    fn count(&self) -> usize;
+    fn fps(&self) -> f64;
+    /// RGBA de l'image `i` ; entre deux `rewind`, les indices demandés ne décroissent pas.
+    fn rgba(&mut self, i: usize) -> &[u8];
+    /// Revient au début (un nouveau passage sur les images).
+    fn rewind(&mut self);
+}
+
+/// Images RGBA en mémoire.
+pub struct RgbaFrames {
+    pub width: usize,
+    pub height: usize,
+    pub fps: f64,
+    pub frames: Vec<Vec<u8>>,
+}
+
+impl FrameSource for RgbaFrames {
+    fn width(&self) -> usize {
+        self.width
+    }
+
+    fn height(&self) -> usize {
+        self.height
+    }
+
+    fn count(&self) -> usize {
+        self.frames.len()
+    }
+
+    fn fps(&self) -> f64 {
+        self.fps
+    }
+
+    fn rgba(&mut self, i: usize) -> &[u8] {
+        &self.frames[i.min(self.frames.len() - 1)]
+    }
+
+    fn rewind(&mut self) {}
+}
+
+/// Lecteur séquentiel des images d'une vidéo (les indices demandés ne décroissent pas).
 pub(super) struct Reader<'a> {
     pub(super) video: &'a Video,
     pub(super) dec: VideoDecoder,
@@ -263,8 +307,26 @@ impl<'a> Reader<'a> {
         dec.seek_to(0);
         Reader { video, dec, cur: None }
     }
+}
 
-    pub(super) fn get(&mut self, s: usize) -> &[u8] {
+impl FrameSource for Reader<'_> {
+    fn width(&self) -> usize {
+        self.video.width()
+    }
+
+    fn height(&self) -> usize {
+        self.video.height()
+    }
+
+    fn count(&self) -> usize {
+        self.video.frame_count()
+    }
+
+    fn fps(&self) -> f64 {
+        self.video.fps()
+    }
+
+    fn rgba(&mut self, s: usize) -> &[u8] {
         if self.cur.as_ref().is_none_or(|c| c.0 != s) {
             while self.dec.position() <= s {
                 if !self.dec.step(self.video) {
@@ -274,5 +336,10 @@ impl<'a> Reader<'a> {
             self.cur = Some((s, self.dec.rgba()));
         }
         &self.cur.as_ref().unwrap().1
+    }
+
+    fn rewind(&mut self) {
+        self.dec.seek_to(0);
+        self.cur = None;
     }
 }

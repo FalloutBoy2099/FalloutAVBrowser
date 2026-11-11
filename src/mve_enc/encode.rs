@@ -5,7 +5,12 @@ use super::{audio::*, palette::*, stream::*};
 
 /// Convertit `video` (avec son `pcm`) en MVE dans `dest`. Le fichier partiel est supprimé en cas d'échec ou d'annulation.
 pub fn encode_to_file(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: Options, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<()> {
-    let r = encode_inner(video, pcm, dest, opts, done, total, cancel);
+    encode_frames(&mut Reader::new(video), pcm, dest, opts, done, total, cancel)
+}
+
+/// Comme [`encode_to_file`], pour n'importe quelle source d'images.
+pub fn encode_frames(src: &mut dyn FrameSource, pcm: Option<&Pcm>, dest: &Path, opts: Options, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<()> {
+    let r = encode_inner(src, pcm, dest, opts, done, total, cancel);
     if r.is_err() {
         let _ = std::fs::remove_file(dest);
     }
@@ -24,19 +29,19 @@ pub(super) fn to_rgba_like(rgba: &[u8], sw: usize, sh: usize, w: usize, h: usize
     to_px24(rgba, sw, sh, w, h, letterbox).iter().flat_map(|&c| [(c >> 16) as u8, (c >> 8) as u8, c as u8, 255]).collect()
 }
 
-pub(super) fn encode_inner(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: Options, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<()> {
-    let n_src = video.frame_count();
+pub(super) fn encode_inner(src: &mut dyn FrameSource, pcm: Option<&Pcm>, dest: &Path, opts: Options, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<()> {
+    let n_src = src.count();
     if n_src == 0 {
         bail!("vidéo vide");
     }
-    let (sw, sh) = (video.width(), video.height());
+    let (sw, sh) = (src.width(), src.height());
     let first = opts.first.max(1) - 1;
     let last = if opts.last == 0 { n_src - 1 } else { (opts.last - 1).min(n_src - 1) };
     if first > last {
         bail!("plage d'images vide");
     }
     let count_src = last - first + 1;
-    let src_fps = video.fps();
+    let src_fps = src.fps();
     let out_fps = if opts.fps > 0.0 { opts.fps.clamp(1.0, 60.0) } else { src_fps };
     let n_out = if (out_fps - src_fps).abs() < 1e-6 { count_src } else { ((count_src as f64 * out_fps / src_fps).round() as usize).max(1) };
     // Image source de chaque image de sortie.
@@ -60,18 +65,19 @@ pub(super) fn encode_inner(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: 
     if goal_bytes.is_some() && n_out as u64 * (w * h) as u64 > 1_500_000_000 {
         bail!("{}", crate::i18n::tr("c.mve_goal_big"));
     }
-    let passes = if goal_bytes.is_some() { 10 } else { 2 };
+    // Avec un objectif de taille : lecture, conversion, 5 + 7 essais, écriture finale.
+    let passes = if goal_bytes.is_some() { 15 } else { 2 };
     total.store(n_out * passes, Ordering::Relaxed);
     done.store(0, Ordering::Relaxed);
 
     // Passe 1 : 32 images réparties choisissent la palette commune.
     let wanted: Vec<usize> = (0..32.min(n_out)).map(|k| k * n_out / 32.min(n_out)).collect();
     let mut samples = Vec::new();
-    let mut reader = Reader::new(video);
+    src.rewind();
     for j in 0..n_out {
         check(cancel)?;
         if wanted.contains(&j) {
-            samples.push(to_rgba_like(reader.get(src_of(j)), sw, sh, w, h, opts.letterbox));
+            samples.push(to_rgba_like(src.rgba(src_of(j)), sw, sh, w, h, opts.letterbox));
         }
         done.store(j + 1, Ordering::Relaxed);
     }
@@ -109,43 +115,48 @@ pub(super) fn encode_inner(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: 
     if let Some(target) = goal_bytes {
         // Images indexées gardées en mémoire (une seule conversion couleur → palette).
         let mut state = PalState::new(pal.clone());
-        let mut reader = Reader::new(video);
+        src.rewind();
         let mut stored: Vec<Indexed> = Vec::with_capacity(n_out);
         for j in 0..n_out {
             check(cancel)?;
-            let px = to_px24(reader.get(src_of(j)), sw, sh, w, h, opts.letterbox);
+            let px = to_px24(src.rgba(src_of(j)), sw, sh, w, h, opts.letterbox);
             stored.push(state.map(&px, w, opts.dither));
             done.store(n_out + j + 1, Ordering::Relaxed);
         }
-        let base = n_out * 2;
-        let mut pass = 0usize;
-        let mut measure = |tol: i32| -> Result<u64> {
-            let mut c = Counter(0);
-            let off = base + pass * n_out;
-            pass += 1;
-            write_stream(&mut c, &stream, tol, &mut |j| Ok(stored[j].clone()), &mut |j| {
-                check(cancel)?;
-                done.store((off + j + 1).min(n_out * passes), Ordering::Relaxed);
-                Ok(())
-            })?;
-            Ok(c.0)
+        // Taille obtenue pour chaque tolérance, essais menés en parallèle (les images indexées sont partagées en lecture).
+        let sizes = |tols: &[i32]| -> Result<Vec<u64>> {
+            std::thread::scope(|sc| {
+                let handles: Vec<_> = tols
+                    .iter()
+                    .map(|&tol| {
+                        let (stored, stream) = (&stored, &stream);
+                        sc.spawn(move || -> Result<u64> {
+                            let mut c = Counter(0);
+                            write_stream(&mut c, stream, tol, &mut |j| Ok(stored[j].clone()), &mut |_| {
+                                check(cancel)?;
+                                done.fetch_add(1, Ordering::Relaxed);
+                                Ok(())
+                            })?;
+                            Ok(c.0)
+                        })
+                    })
+                    .collect();
+                handles.into_iter().map(|h| h.join().unwrap_or_else(|_| Err(anyhow!("erreur interne")))).collect()
+            })
         };
         let max_tol = 32;
-        let tol = if measure(0)? <= target {
-            0
-        } else if measure(max_tol)? > target {
-            max_tol
-        } else {
-            let (mut lo, mut hi) = (0, max_tol);
-            while hi - lo > 1 {
-                let mid = (lo + hi) / 2;
-                if measure(mid)? <= target {
-                    hi = mid
-                } else {
-                    lo = mid
-                }
+        // Tour 1 : cinq tolérances réparties ; tour 2 : toutes celles de l'intervalle où la taille passe sous l'objectif.
+        let coarse = [0, 8, 16, 24, 32];
+        let first = sizes(&coarse)?;
+        let tol = match first.iter().position(|&n| n <= target) {
+            Some(0) => 0,
+            None => max_tol,
+            Some(i) => {
+                let (lo, hi) = (coarse[i - 1], coarse[i]);
+                let fine: Vec<i32> = (lo + 1..hi).collect();
+                let second = sizes(&fine)?;
+                fine.iter().zip(&second).find(|(_, n)| **n <= target).map_or(hi, |(t, _)| *t)
             }
-            hi
         };
         let file = std::fs::File::create(dest).map_err(|e| anyhow!("{} : {e}", dest.display()))?;
         let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
@@ -158,13 +169,13 @@ pub(super) fn encode_inner(video: &Video, pcm: Option<&Pcm>, dest: &Path, opts: 
     let file = std::fs::File::create(dest).map_err(|e| anyhow!("{} : {e}", dest.display()))?;
     let mut out = std::io::BufWriter::with_capacity(1 << 20, file);
     let mut state = PalState::new(pal.clone());
-    let mut reader = Reader::new(video);
+    src.rewind();
     write_stream(
         &mut out,
         &stream,
         0,
         &mut |j| {
-            let px = to_px24(reader.get(src_of(j)), sw, sh, w, h, opts.letterbox);
+            let px = to_px24(src.rgba(src_of(j)), sw, sh, w, h, opts.letterbox);
             Ok(state.map(&px, w, opts.dither))
         },
         &mut |j| {

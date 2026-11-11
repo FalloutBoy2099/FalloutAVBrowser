@@ -10,19 +10,19 @@ use std::sync::Arc;
 #[cfg(all(windows, not(debug_assertions)))]
 fn detach_console() {
     use std::os::windows::process::CommandExt;
-    if std::env::var_os("FAV_DETACHED").is_none() {
-        if let Ok(exe) = std::env::current_exe() {
-            let spawned = std::process::Command::new(exe)
-                .args(std::env::args_os().skip(1))
-                .env("FAV_DETACHED", "1")
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null())
-                .creation_flags(0x0000_0008)
-                .spawn();
-            if spawned.is_ok() {
-                std::process::exit(0);
-            }
+    if std::env::var_os("FAV_DETACHED").is_none()
+        && let Ok(exe) = std::env::current_exe()
+    {
+        let spawned = std::process::Command::new(exe)
+            .args(std::env::args_os().skip(1))
+            .env("FAV_DETACHED", "1")
+            .stdin(std::process::Stdio::null())
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .creation_flags(0x0000_0008)
+            .spawn();
+        if spawned.is_ok() {
+            std::process::exit(0);
         }
     }
     unsafe {

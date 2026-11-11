@@ -11,15 +11,31 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
 use std::collections::BTreeMap;
+use std::sync::{Mutex, OnceLock};
 
 /// Toutes les valeurs enregistrées.
 pub fn get_all() -> BTreeMap<String, String> {
     imp::get_all()
 }
 
-/// Écrit (ou remplace) ces valeurs ; les autres ne sont pas touchées.
+/// Dernières valeurs connues du magasin (lues au premier accès, tenues à jour par nos écritures) : on n'écrit que ce qui change,
+/// car l'enregistrement automatique repasse toutes les 30 secondes sur tous les réglages.
+fn cache() -> &'static Mutex<BTreeMap<String, String>> {
+    static CACHE: OnceLock<Mutex<BTreeMap<String, String>>> = OnceLock::new();
+    CACHE.get_or_init(|| Mutex::new(imp::get_all()))
+}
+
+/// Écrit (ou remplace) ces valeurs ; les autres, et celles qui n'ont pas changé, ne sont pas touchées.
 pub fn set_many(items: &[(String, String)]) {
-    imp::set_many(items);
+    let mut known = cache().lock().unwrap_or_else(|e| e.into_inner());
+    let changed: Vec<(String, String)> = items.iter().filter(|(k, v)| known.get(k) != Some(v)).cloned().collect();
+    if changed.is_empty() {
+        return;
+    }
+    imp::set_many(&changed);
+    for (k, v) in changed {
+        known.insert(k, v);
+    }
 }
 
 /// Écrit une structure : un champ = une valeur (un champ-structure : une valeur par sous-champ).
@@ -85,6 +101,7 @@ pub fn from_items<T: Serialize + DeserializeOwned + Default>(stored: &BTreeMap<S
 /// lancement quand rien n'est enregistré : ils ressusciteraient sinon les anciens réglages).
 pub fn clear() {
     imp::clear();
+    cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
     if let Some(d) = eframe::storage_dir("FalloutAVBrowser") {
         let _ = std::fs::remove_file(d.join("app.ron"));
         let _ = std::fs::remove_file(d.join("window.txt"));

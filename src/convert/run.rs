@@ -61,19 +61,15 @@ pub(super) fn process_audio(p: &Pcm, s: &ConvSettings, start: f32, end: f32) -> 
         let r = if ch_in > 1 { p.samples[f * ch_in + 1] as f32 } else { l };
         frames.push(if ch_out == 1 { let m = (l + r) * 0.5; [m, m] } else { [l, r] });
     }
-    // Rééchantillonnage linéaire.
+    // Rééchantillonnage avec filtre passe-bas (pas de repliement vers les graves en réduisant la fréquence).
     if rate_out != p.rate && !frames.is_empty() {
-        let n = (frames.len() as f64 * rate_out as f64 / p.rate.max(1) as f64).round().max(1.0) as usize;
-        let step = p.rate.max(1) as f64 / rate_out.max(1) as f64;
-        let mut out = Vec::with_capacity(n);
-        for i in 0..n {
-            let pos = i as f64 * step;
-            let j = (pos as usize).min(frames.len() - 1);
-            let k = (j + 1).min(frames.len() - 1);
-            let t = (pos - j as f64) as f32;
-            out.push([frames[j][0] + (frames[k][0] - frames[j][0]) * t, frames[j][1] + (frames[k][1] - frames[j][1]) * t]);
-        }
-        frames = out;
+        let left = crate::resample::resample_channel(&frames.iter().map(|f| f[0]).collect::<Vec<_>>(), p.rate, rate_out);
+        frames = if ch_out == 1 {
+            left.into_iter().map(|m| [m, m]).collect()
+        } else {
+            let right = crate::resample::resample_channel(&frames.iter().map(|f| f[1]).collect::<Vec<_>>(), p.rate, rate_out);
+            left.into_iter().zip(right).map(|(l, r)| [l, r]).collect()
+        };
     }
     // Normalisation : crête à -1 dB.
     if s.normalize {

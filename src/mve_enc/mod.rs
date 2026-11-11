@@ -21,7 +21,8 @@ mod palette;
 mod patterns;
 mod stream;
 
-pub use encode::encode_to_file;
+pub use encode::{encode_frames, encode_to_file};
+pub use stream::{FrameSource, RgbaFrames};
 
 const MAX_PAYLOAD: usize = 65535;
 const VIDEO_HEADER: usize = 14;

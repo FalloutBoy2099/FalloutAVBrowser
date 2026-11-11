@@ -35,6 +35,9 @@ Notes:
   settings as `conv.*`); on Linux and macOS in `prefs.txt` (`name=value`) in the user data folder
   (`~/.local/share/FalloutAVBrowser`, `~/Library/Application Support/FalloutAVBrowser`). The old `app.ron` / `window.txt`
   files are read once, at the first start, to carry the settings over.
+* **Known limit (ACM)**: the sub-band transform assumes silence before the first sample, so a sound that starts abruptly at
+  full amplitude is reproduced with about 10 dB signal-to-noise for its first ~1500 samples (the end is faded out; the
+  original recordings start gently). Resampling uses a windowed-sinc low-pass filter (no aliasing when lowering the rate).
 * **View menu**: *Auto-play video / audio* start playback when a file is shown; *Show compatible videos / audio* list the
   video (MVE, BIK) and audio (ACM, WAV, MP3) files in the tree.
 

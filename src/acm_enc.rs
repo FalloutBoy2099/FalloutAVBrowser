@@ -250,6 +250,9 @@ fn header(bits: &mut BitWriter, total: usize, rate: u32, channels: u16, level: u
     bits.put(rows as i32, 12);
 }
 
+/// Limite connue : la transformée de l'ACM suppose un signal nul avant le début ; un son qui démarre brutalement à pleine
+/// amplitude est reproduit avec un rapport signal/bruit d'environ 10 dB pendant ses ~1500 premiers échantillons (la fin, elle, est
+/// prolongée par un fondu). Les enregistrements d'origine démarrent en douceur.
 /// Encode des échantillons 16 bits entrelacés en `channels` canaux (1 ou 2). `header_channels` : canaux déclarés dans
 /// l'en-tête ; la « fausse stéréo » des voix de Fallout déclare 2 canaux pour un son qui est en réalité mono.
 pub fn encode(samples: &[i16], rate: u32, channels: u16, header_channels: u16, snr_db: f64, lossless: bool, cancel: &dyn Fn() -> bool) -> Result<Vec<u8>> {
