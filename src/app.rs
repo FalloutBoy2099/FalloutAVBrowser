@@ -307,7 +307,8 @@ impl App {
         crate::store::clear();
         let (dir, favs) = (self.settings.last_dir.clone(), Vec::<PathBuf>::new());
         self.settings = Settings { last_dir: dir, favorites: favs, ..Settings::default() };
-        self.conv = ConvertUi::new(self.settings.conv.clone());
+        // La fenêtre de conversion garde son état (une conversion peut être en cours) : seuls ses réglages reviennent au défaut.
+        self.conv.s = self.settings.conv.clone();
         self.win = crate::winprefs::WinPrefs::default();
         i18n::set_lang(Lang::detect());
         ctx.set_theme(self.settings.theme.preference());

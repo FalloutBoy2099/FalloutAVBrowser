@@ -264,7 +264,7 @@ pub fn encode(samples: &[i16], rate: u32, channels: u16, header_channels: u16, s
     let rows = (BLOCK_SAMPLES >> level).max(1);
     let block_size = rows * columns;
     let tail = TAIL_COLUMNS * columns;
-    let block_count = (samples.len() + tail + block_size - 1) / block_size;
+    let block_count = (samples.len() + tail).div_ceil(block_size);
     let scale = columns as f64;
     let ch = channels.max(1) as usize;
 

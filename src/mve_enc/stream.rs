@@ -216,7 +216,7 @@ pub(super) fn write_stream<W: Write>(out: &mut W, st: &Stream, tol: i32, next: &
             if map.len() <= MAX_PAYLOAD && data.len() <= MAX_PAYLOAD && overhead + map.len() + data.len() <= MAX_PAYLOAD {
                 frame_chunk(out, &ctx, &map, &mut data, true, true)?;
             } else {
-                let budget = (MAX_PAYLOAD as i64 - overhead as i64 - ((w / 8 * (h / 8) + 1) / 2) as i64).max(0) as usize;
+                let budget = (MAX_PAYLOAD as i64 - overhead as i64 - (w / 8 * (h / 8)).div_ceil(2) as i64).max(0) as usize;
                 if budget < 64 {
                     bail!("image trop grande pour le format MVE");
                 }

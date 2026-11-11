@@ -114,7 +114,7 @@ impl ConvertUi {
                     _ => frames * ch as usize * 2 + 44,
                 };
                 let approx = if matches!(t, Target::Mp3 | Target::Ogg | Target::Flac) || t.is_acm() { "≈ " } else { "" };
-                format!("{} Hz · {} · {:.1} s · {}", rate, if ch == 1 { tr("av.mono") } else { tr("av.stereo") }, secs, format!("{approx}{}", human_size(bytes)))
+                format!("{} Hz · {} · {:.1} s · {approx}{}", rate, if ch == 1 { tr("av.mono") } else { tr("av.stereo") }, secs, human_size(bytes))
             }
             Target::FramePng => i18n::trf("c.est_files", &[("n", "1".to_string())]),
             Target::Sequence => {
