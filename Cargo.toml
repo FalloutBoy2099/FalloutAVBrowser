@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 description = "Lecteur audio / vidéo pour Fallout 1/2 et Arcanum (ACM, MVE, WAV), avec navigation dans les archives .DAT"
 license = "MIT"
+build = "src/build.rs"
 
 [dependencies]
 eframe = { version = "0.36.2", default-features = false, features = ["wgpu_no_default_features", "default_fonts", "persistence", "wayland", "x11"] }
