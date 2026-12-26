@@ -124,7 +124,7 @@ impl Mve {
                     0x05 if b.len() >= 4 => {
                         let (w, h) = (u16le(b, 0) * 8, u16le(b, 2) * 8);
                         // Les dimensions viennent du fichier : une valeur absurde ne doit pas provoquer une allocation géante.
-                        if w == 0 || h == 0 || w * h > crate::audio::MAX_PIXELS {
+                        if w == 0 || h == 0 || w.checked_mul(h).is_none_or(|n| n > crate::audio::MAX_PIXELS) {
                             bail!("dimensions vidéo invalides ({w}x{h})");
                         }
                         (m.width, m.height) = (w, h);
@@ -142,25 +142,30 @@ impl Mve {
                         }
                         if mask & 1 != 0 {
                             if op == 0x09 {
-                                let n = (if a_comp { len.saturating_sub(2 * a_ch as usize) } else if a_16 { len / 2 } else { len }).min(room);
+                                let n = (if a_comp || a_16 { len / 2 } else { len }).min(room);
                                 samples.resize(samples.len() + n, 0);
                             } else {
                                 let payload = &b[6..];
                                 if a_comp {
                                     let nch = a_ch as usize;
                                     if payload.len() >= 2 * nch {
+                                        let mut rem = room;
                                         for c in 0..nch {
                                             pred[c] = i16::from_le_bytes([payload[2 * c], payload[2 * c + 1]]) as i32;
+                                            if rem > 0 {
+                                                samples.push(pred[c] as i16);
+                                                rem -= 1;
+                                            }
                                         }
                                         let mut ch = 0usize;
-                                        for &byte in payload[2 * nch..].iter().take(room) {
+                                        for &byte in payload[2 * nch..].iter().take(rem) {
                                             pred[ch] = (pred[ch] + DPCM_TABLE[byte as usize] as i32).clamp(-32768, 32767);
                                             samples.push(pred[ch] as i16);
                                             ch = (ch + 1) % nch;
                                         }
                                     }
                                 } else if a_16 {
-                                    samples.extend(payload.chunks_exact(2).take(room).map(|c| i16::from_le_bytes([c[0], c[1]])));
+                                    samples.extend(payload.as_chunks::<2>().0.iter().take(room).map(|&c| i16::from_le_bytes(c)));
                                 } else {
                                     samples.extend(payload.iter().take(room).map(|&v| ((v as i16) - 128) << 8));
                                 }
@@ -209,6 +214,7 @@ impl Mve {
         if have_audio && (a_rate == 0 || a_rate > 768_000) {
             m.warning.get_or_insert_with(|| format!("audio ignoré : fréquence invalide ({a_rate} Hz)"));
         } else if have_audio && !samples.is_empty() {
+            samples.truncate(samples.len() - samples.len() % a_ch.max(1) as usize);
             m.audio = Some(MveAudio { rate: a_rate, channels: a_ch, samples });
         }
         m.data = data;

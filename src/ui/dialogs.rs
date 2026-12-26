@@ -175,6 +175,7 @@ impl App {
         }
         let Some(src) = self.conv_source() else {
             self.conv.open = false;
+            self.conv.batch = None;
             return;
         };
         let progress = self.conv_job.as_ref().map(|j| (j.done.load(Ordering::Relaxed), j.total.load(Ordering::Relaxed)));
@@ -182,7 +183,10 @@ impl App {
             convert::Action::Close => match &self.conv_job {
                 // Conversion en cours : on demande l'arrêt, la fenêtre se ferme à la fin du thread.
                 Some(j) => j.cancel.store(true, Ordering::Relaxed),
-                None => self.conv.open = false,
+                None => {
+                    self.conv.open = false;
+                    self.conv.batch = None;
+                }
             },
             convert::Action::Start => self.start_conversion(&src),
             convert::Action::None => {}

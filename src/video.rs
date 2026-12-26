@@ -38,7 +38,8 @@ impl Video {
     }
 
     pub fn duration(&self) -> f64 {
-        self.frame_count() as f64 / self.fps()
+        let fps = self.fps();
+        if fps > 0.0 && fps.is_finite() { self.frame_count() as f64 / fps } else { 0.0 }
     }
 
     /// Dernière image décodable sans rien avant elle (image clé), à ou avant `target`.

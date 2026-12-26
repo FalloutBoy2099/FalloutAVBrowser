@@ -6,18 +6,25 @@ use super::stream::opcode;
 // --------------------------------------------------------------------------- audio
 
 pub(super) fn closest_delta(delta: i32) -> u8 {
-    let (mut best, mut bd) = (0usize, i32::MAX);
-    for (i, &t) in DPCM_TABLE.iter().enumerate() {
-        let d = (delta - t as i32).abs();
-        if d < bd {
-            bd = d;
-            best = i;
-            if d == 0 {
-                break;
+    static SORTED: std::sync::OnceLock<Vec<(i32, u8)>> = std::sync::OnceLock::new();
+    let tab = SORTED.get_or_init(|| {
+        let mut v: Vec<(i32, u8)> = DPCM_TABLE.iter().enumerate().map(|(i, &t)| (t as i32, i as u8)).collect();
+        v.sort_by_key(|&(t, i)| (t, i));
+        v
+    });
+    let pos = tab.partition_point(|&(t, _)| t < delta);
+    match (pos.checked_sub(1).and_then(|i| tab.get(i)), tab.get(pos)) {
+        (Some(&(t0, i0)), Some(&(t1, i1))) => {
+            if (delta - t0).abs() <= (t1 - delta).abs() {
+                i0
+            } else {
+                i1
             }
         }
+        (Some(&(_, i0)), None) => i0,
+        (None, Some(&(_, i1))) => i1,
+        (None, None) => 0,
     }
-    best as u8
 }
 
 /// Charge utile d'un opcode audio : séquence, masque de piste (1), taille décompressée, premier échantillon de chaque canal,

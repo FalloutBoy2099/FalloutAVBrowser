@@ -134,24 +134,26 @@ impl App {
     fn tree_rows(&mut self, ui: &mut Ui) -> (Option<RowClick>, Option<TreeAction>) {
         let row_h = ui.text_style_height(&egui::TextStyle::Body) + 6.0;
         let content_w = self.tree_w.1;
-        let cur = self.wanted.clone();
-        let sel_dir = self.tree.selected_dir.clone();
-        let favs = self.settings.favorites.clone();
-        let multi = self.multi.clone();
+        let scroll_to = self.tree_scroll_to.take();
+        let cur = self.wanted.as_deref();
+        let sel_dir = self.tree.selected_dir.as_deref();
+        let favs = &self.settings.favorites;
+        let multi = &self.multi;
+        let rows = &self.tree.rows;
         let (mut click, mut action) = (None, None);
         let mut area = egui::ScrollArea::both().auto_shrink([false, false]);
-        if let Some(r) = self.tree_scroll_to.take() {
+        if let Some(r) = scroll_to {
             area = area.vertical_scroll_offset((r as f32 * row_h - ui.available_height() * 0.5).max(0.0));
         }
-        area.show_rows(ui, row_h, self.tree.rows.len(), |ui, range| {
+        area.show_rows(ui, row_h, rows.len(), |ui, range| {
             ui.set_min_width(content_w);
             let w = ui.available_width();
             for i in range {
-                let row = &self.tree.rows[i];
+                let row = &rows[i];
                 let (rect, resp) = ui.allocate_exact_size(vec2(w, row_h), Sense::click());
                 let is_dir = matches!(row.kind, RowKind::Dir { .. });
-                let selected = !is_dir && (cur.as_deref() == Some(row.path.as_path()) || multi.contains(&row.path));
-                let is_sel_dir = is_dir && sel_dir.as_deref() == Some(row.path.as_path());
+                let selected = !is_dir && (cur == Some(row.path.as_path()) || multi.contains(&row.path));
+                let is_sel_dir = is_dir && sel_dir == Some(row.path.as_path());
                 paint_row(ui, rect, &resp, row, selected, is_sel_dir);
                 if resp.clicked() {
                     let x0 = rect.left() + 4.0 + row.depth as f32 * INDENT;
@@ -160,7 +162,7 @@ impl App {
                     click = Some(RowClick { index: i, on_arrow, ctrl: m.command || m.ctrl, shift: m.shift });
                 }
                 resp.context_menu(|ui| {
-                    if let Some(a) = row_menu(ui, row, sel_dir.as_deref(), &favs, multi.len() > 1 && multi.contains(&row.path)) {
+                    if let Some(a) = row_menu(ui, row, sel_dir, favs, multi.len() > 1 && multi.contains(&row.path)) {
                         action = Some(a);
                     }
                 });
@@ -182,6 +184,9 @@ impl App {
             TreeAction::CollapseAll(path) => self.tree.collapse_all(&path),
             TreeAction::CollapseOthers(path) => self.tree.collapse_others(&path),
             TreeAction::Refresh(path) => {
+                if let Some((arch, _)) = crate::dat::split(&path) {
+                    crate::dat::forget(&arch);
+                }
                 self.tree.reload_dir(&path);
                 self.apply_view_options();
             }
@@ -220,9 +225,10 @@ impl App {
             RowKind::Dir { .. } if click.on_arrow => self.tree.toggle(&row.path),
             RowKind::Dir { .. } => self.open_dir(ctx, &row.path, false),
             RowKind::File if click.ctrl => {
-                // Ctrl + clic : ajoute ou retire le fichier de la sélection (le fichier affiché en fait partie dès le départ).
+                // Ctrl + clic : ajoute ou retire le fichier de la sélection (le fichier affiché en fait partie s'il est dans ce dossier).
                 if self.multi.is_empty()
                     && let Some(w) = self.wanted.clone()
+                    && self.files.contains(&w)
                 {
                     self.multi.insert(w);
                 }

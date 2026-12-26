@@ -56,7 +56,8 @@ pub fn encoders(exe: &Path) -> HashSet<String> {
 
 /// Premier des encodeurs `names` que ffmpeg possède.
 pub fn pick(enc: &HashSet<String>, names: &[&'static str]) -> Result<&'static str> {
-    names.iter().copied().find(|n| enc.contains(*n)).ok_or_else(|| anyhow!(trf("c.no_encoder", &[("name", names[0].to_string())])))
+    let first = names.first().copied().unwrap_or("?");
+    names.iter().copied().find(|n| enc.contains(*n)).ok_or_else(|| anyhow!(trf("c.no_encoder", &[("name", first.to_string())])))
 }
 
 /// Processus ffmpeg en cours : on lui écrit les données sur son entrée standard, ses messages d'erreur sont recueillis.
@@ -64,20 +65,32 @@ pub struct Proc {
     child: Child,
     stdin: Option<ChildStdin>,
     err: Option<JoinHandle<String>>,
+    reaped: bool,
 }
+
+const MAX_STDERR: usize = 64 * 1024;
 
 pub fn spawn(exe: &Path, args: &[String]) -> Result<Proc> {
     let mut child = command(exe).args(args).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|e| anyhow!("{} : {e}", exe.display()))?;
     let stdin = child.stdin.take();
     let mut stderr = child.stderr.take();
     let err = std::thread::spawn(move || {
-        let mut s = String::new();
+        let mut raw = Vec::new();
         if let Some(e) = stderr.as_mut() {
-            let _ = e.read_to_string(&mut s);
+            let mut buf = [0u8; 4096];
+            while let Ok(n) = e.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                if raw.len() < MAX_STDERR {
+                    let take = n.min(MAX_STDERR - raw.len());
+                    raw.extend_from_slice(&buf[..take]);
+                }
+            }
         }
-        s
+        String::from_utf8_lossy(&raw).into_owned()
     });
-    Ok(Proc { child, stdin, err: Some(err) })
+    Ok(Proc { child, stdin, err: Some(err), reaped: false })
 }
 
 impl Proc {
@@ -92,6 +105,7 @@ impl Proc {
     pub fn finish(mut self) -> Result<()> {
         drop(self.stdin.take());
         let status = self.child.wait()?;
+        self.reaped = true;
         let err = self.err.take().and_then(|h| h.join().ok()).unwrap_or_default();
         if !status.success() {
             let msg = err.trim();
@@ -102,9 +116,25 @@ impl Proc {
 
     /// Interrompt ffmpeg.
     pub fn abort(mut self) {
+        self.cleanup();
+    }
+
+    fn cleanup(&mut self) {
         drop(self.stdin.take());
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        if !self.reaped {
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+            self.reaped = true;
+        }
+        if let Some(h) = self.err.take() {
+            let _ = h.join();
+        }
+    }
+}
+
+impl Drop for Proc {
+    fn drop(&mut self) {
+        self.cleanup();
     }
 }
 

@@ -73,7 +73,7 @@ pub fn desktop_entry(exe: &Path) -> String {
     }
     let mimes: String = all().iter().map(|t| format!("{};", mime_type(t.ext))).collect();
     format!(
-        "[Desktop Entry]\nType=Application\nName=Fallout Image Browser\nComment=Image viewer and converter for Fallout, Fallout Tactics and Arcanum files\nExec=\"{path}\" %f\nTerminal=false\nCategories=AudioVideo;Player;\nMimeType={mimes}\n"
+        "[Desktop Entry]\nType=Application\nName=FalloutAVBrowser\nComment=Audio and video browser and converter for Fallout 1/2 and Arcanum files\nExec=\"{path}\" %f\nTerminal=false\nCategories=AudioVideo;Player;\nMimeType={mimes}\n"
     )
 }
 

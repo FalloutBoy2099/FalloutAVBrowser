@@ -16,17 +16,21 @@ fn crc32(data: &[u8]) -> u32 {
 
 fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], body: &[u8]) {
     out.extend_from_slice(&(body.len() as u32).to_be_bytes());
-    let mut c = kind.to_vec();
-    c.extend_from_slice(body);
-    out.extend_from_slice(&c);
-    out.extend_from_slice(&crc32(&c).to_be_bytes());
+    let start = out.len();
+    out.extend_from_slice(kind);
+    out.extend_from_slice(body);
+    let crc = crc32(&out[start..]);
+    out.extend_from_slice(&crc.to_be_bytes());
 }
 
 pub fn encode_rgba(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
-    let mut raw = Vec::with_capacity((w as usize * 4 + 1) * h as usize);
-    for row in rgba.chunks(w as usize * 4) {
-        raw.push(0);
-        raw.extend_from_slice(row);
+    let row_bytes = (w as usize).saturating_mul(4);
+    let mut raw = Vec::with_capacity(row_bytes.saturating_add(1).saturating_mul(h as usize));
+    if row_bytes > 0 {
+        for row in rgba.chunks_exact(row_bytes).take(h as usize) {
+            raw.push(0);
+            raw.extend_from_slice(row);
+        }
     }
     let mut z = ZlibEncoder::new(Vec::new(), Compression::fast());
     z.write_all(&raw).unwrap();

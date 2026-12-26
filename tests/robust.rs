@@ -153,3 +153,37 @@ fn robust() {
     }
     assert!(failures.is_empty(), "{} échec(s)", failures.len());
 }
+
+#[test]
+fn audit_regressions() {
+    // PNG 0x0 ne doit pas paniquer.
+    let _ = fallout_av_browser::png::encode_rgba(0, 0, &[]);
+    // Noms réservés Windows refusés par validate_name.
+    assert!(fallout_av_browser::fileops::validate_name("CON").is_err());
+    assert!(fallout_av_browser::fileops::validate_name("nul.wav").is_err());
+    assert!(fallout_av_browser::fileops::validate_name("COM1.txt").is_err());
+    assert!(fallout_av_browser::fileops::validate_name("normal.wav").is_ok());
+    // WAV WAVE_FORMAT_EXTENSIBLE avec sous-format IEEE float (3).
+    let mut w = Vec::new();
+    w.extend_from_slice(b"RIFF");
+    w.extend_from_slice(&64u32.to_le_bytes());
+    w.extend_from_slice(b"WAVEfmt ");
+    w.extend_from_slice(&40u32.to_le_bytes());
+    w.extend_from_slice(&0xFFFEu16.to_le_bytes()); // WAVE_FORMAT_EXTENSIBLE
+    w.extend_from_slice(&1u16.to_le_bytes()); // mono
+    w.extend_from_slice(&22050u32.to_le_bytes());
+    w.extend_from_slice(&(22050u32 * 4).to_le_bytes());
+    w.extend_from_slice(&4u16.to_le_bytes());
+    w.extend_from_slice(&32u16.to_le_bytes());
+    w.extend_from_slice(&22u16.to_le_bytes()); // cbSize
+    w.extend_from_slice(&32u16.to_le_bytes()); // validBits
+    w.extend_from_slice(&0u32.to_le_bytes()); // channelMask
+    w.extend_from_slice(&3u16.to_le_bytes()); // SubFormat = IEEE_FLOAT
+    w.extend_from_slice(&[0u8; 14]);
+    w.extend_from_slice(b"data");
+    w.extend_from_slice(&4u32.to_le_bytes());
+    w.extend_from_slice(&0.5f32.to_le_bytes());
+    let dec = wav::decode(&w).unwrap();
+    assert_eq!(dec.samples.len(), 1);
+    assert!((dec.samples[0] - 16383).abs() <= 2, "got {}", dec.samples[0]);
+}

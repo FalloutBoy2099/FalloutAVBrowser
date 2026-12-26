@@ -8,6 +8,13 @@ use std::path::{Path, PathBuf};
 /// Caractères interdits dans un nom de fichier (ceux de Windows ; `/` l'est partout).
 const FORBIDDEN: &[char] = &['\\', '/', ':', '*', '?', '"', '<', '>', '|'];
 
+/// Noms de périphériques réservés sous Windows.
+fn is_windows_reserved(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or(name);
+    let upper = stem.to_ascii_uppercase();
+    matches!(upper.as_str(), "CON" | "PRN" | "AUX" | "NUL" | "COM1" | "COM2" | "COM3" | "COM4" | "COM5" | "COM6" | "COM7" | "COM8" | "COM9" | "LPT1" | "LPT2" | "LPT3" | "LPT4" | "LPT5" | "LPT6" | "LPT7" | "LPT8" | "LPT9")
+}
+
 /// Un nom de fichier est utilisable : non vide, sans séparateur ni caractère interdit ou de contrôle, sans point ni espace final.
 pub fn validate_name(name: &str) -> Result<()> {
     let n = name.trim();
@@ -19,6 +26,9 @@ pub fn validate_name(name: &str) -> Result<()> {
     }
     if n.ends_with('.') || name.ends_with(' ') {
         bail!("le nom ne peut pas finir par un point ou un espace");
+    }
+    if is_windows_reserved(n) {
+        bail!("nom réservé par le système ({n})");
     }
     Ok(())
 }
@@ -38,6 +48,9 @@ pub fn free_path(dir: &Path, name: &str) -> PathBuf {
 
 /// Le `.PAL` du même nom que `path`, s'il existe sur le disque.
 fn sibling_pal(path: &Path) -> Option<PathBuf> {
+    if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("pal")) {
+        return None;
+    }
     ["pal", "PAL", "Pal"].iter().map(|e| path.with_extension(e)).find(|p| p.is_file())
 }
 
@@ -64,19 +77,36 @@ pub fn copy_to(src: &Path, dir: &Path) -> Result<PathBuf> {
     Ok(dest)
 }
 
-/// Déplace un fichier du disque dans `dir` (copie puis suppression quand le simple renommage est impossible, par exemple
-/// d'un disque à un autre). Les fichiers d'une archive ne peuvent pas être déplacés.
+/// Déplace un fichier du disque dans `dir` (renommage direct quand possible, sinon copie puis suppression d'un disque à
+/// l'autre). Les fichiers d'une archive ne peuvent pas être déplacés.
 pub fn move_to(src: &Path, dir: &Path) -> Result<PathBuf> {
     if dat::is_virtual(src) {
         bail!("un fichier d'une archive ne peut pas être déplacé");
     }
-    if dir.canonicalize().ok() == src.parent().and_then(|p| p.canonicalize().ok()) {
+    if !dir.is_dir() {
+        bail!("{} : dossier introuvable", dir.display());
+    }
+    if matches!((dir.canonicalize().ok(), src.parent().and_then(|p| p.canonicalize().ok())), (Some(a), Some(b)) if a == b) {
         bail!("le fichier est déjà dans ce dossier");
     }
-    let dest = copy_to(src, dir)?;
+    let dest = free_path(dir, &file_name(src)?);
+    let pal = sibling_pal(src);
+    if std::fs::rename(src, &dest).is_ok() {
+        if let Some(pal) = pal {
+            let target = dest.with_extension(pal.extension().unwrap_or_default());
+            if std::fs::rename(&pal, &target).is_err() && std::fs::copy(&pal, &target).is_ok() {
+                let _ = std::fs::remove_file(&pal);
+            }
+        }
+        return Ok(dest);
+    }
+    std::fs::copy(src, &dest).map_err(|e| anyhow!("{} : {e}", dest.display()))?;
     std::fs::remove_file(src).map_err(|e| anyhow!("{} : {e}", src.display()))?;
-    if let Some(pal) = sibling_pal(src) {
-        let _ = std::fs::remove_file(pal);
+    if let Some(pal) = pal {
+        let target = dest.with_extension(pal.extension().unwrap_or_default());
+        if std::fs::copy(&pal, &target).is_ok() {
+            let _ = std::fs::remove_file(&pal);
+        }
     }
     Ok(dest)
 }
@@ -90,7 +120,8 @@ pub fn rename(src: &Path, new_name: &str) -> Result<PathBuf> {
     let new_name = new_name.trim();
     validate_name(new_name)?;
     let dest = src.with_file_name(new_name);
-    if dest != src && dest.exists() && dest.canonicalize().ok() != src.canonicalize().ok() {
+    let same_file = matches!((dest.canonicalize().ok(), src.canonicalize().ok()), (Some(a), Some(b)) if a == b);
+    if dest != src && dest.exists() && !same_file {
         bail!("un fichier nommé « {new_name} » existe déjà");
     }
     std::fs::rename(src, &dest).map_err(|e| anyhow!("{} : {e}", dest.display()))?;

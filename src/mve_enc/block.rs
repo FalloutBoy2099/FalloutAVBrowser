@@ -197,9 +197,11 @@ impl Enc {
         let mut chunks = Vec::new();
         let mut data = vec![0u8; VIDEO_HEADER];
         let (mut in_chunk, mut index) = (0, 0);
+        let (mut bo, mut bd) = (Vec::with_capacity(1), Vec::with_capacity(64));
         for by in (0..self.h).step_by(8) {
             for bx in (0..self.w).step_by(8) {
-                let (mut bo, mut bd) = (Vec::new(), Vec::new());
+                bo.clear();
+                bd.clear();
                 self.encode_block(f, prev, prev2, bx, by, &mut bo, &mut bd);
                 if in_chunk > 0 && data.len() - VIDEO_HEADER + bd.len() > budget {
                     chunks.push((pack_nibbles(&ops), std::mem::replace(&mut data, vec![0u8; VIDEO_HEADER])));
@@ -208,7 +210,7 @@ impl Enc {
                 }
                 ops[index] = bo[0];
                 index += 1;
-                data.extend(bd);
+                data.extend_from_slice(&bd);
                 in_chunk += 1;
             }
         }

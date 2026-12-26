@@ -116,11 +116,19 @@ impl ConvertUi {
                 let approx = if matches!(t, Target::Mp3 | Target::Ogg | Target::Flac) || t.is_acm() { "≈ " } else { "" };
                 format!("{} Hz · {} · {:.1} s · {approx}{}", rate, if ch == 1 { tr("av.mono") } else { tr("av.stereo") }, secs, human_size(bytes))
             }
-            Target::FramePng => i18n::trf("c.est_files", &[("n", "1".to_string())]),
+            Target::FramePng => {
+                let n = if src.video.as_ref().is_some_and(|v| v.frame_count() > 0) { "1" } else { "0" };
+                i18n::trf("c.est_files", &[("n", n.to_string())])
+            }
             Target::Sequence => {
                 let n = src.video.as_ref().map_or(0, |v| v.frame_count());
-                let (a, b) = self.frame_range(n);
-                i18n::trf("c.est_files", &[("n", (if b >= a { (b - a) / self.frame_step.max(1) + 1 } else { 0 }).to_string())])
+                let count = if n == 0 {
+                    0
+                } else {
+                    let (a, b) = self.frame_range(n);
+                    if b >= a { (b - a) / self.frame_step.max(1) + 1 } else { 0 }
+                };
+                i18n::trf("c.est_files", &[("n", count.to_string())])
             }
             _ => String::new(),
         }
@@ -193,8 +201,8 @@ impl ConvertUi {
                         ui.end_row();
                         // Codecs proposés : acceptés par le conteneur et présents dans cet ffmpeg.
                         let avail: Vec<(VCodec, bool)> = VCodec::ALL.iter().map(|&c| (c, self.s.container.allows(c) && self.has_encoder(c.encoders()))).collect();
-                        if !self.s.container.allows(self.s.codec)
-                            && let Some(c) = VCodec::ALL.iter().copied().find(|&c| self.s.container.allows(c))
+                        if !avail.iter().any(|&(c, ok)| c == self.s.codec && ok)
+                            && let Some(c) = avail.iter().find(|(_, ok)| *ok).map(|&(c, _)| c).or_else(|| VCodec::ALL.iter().copied().find(|&c| self.s.container.allows(c)))
                         {
                             self.s.codec = c;
                         }
@@ -255,7 +263,7 @@ impl ConvertUi {
                             ui.checkbox(&mut self.s.mve_no_audio, tr("c.mve_no_audio"));
                             if !self.s.mve_no_audio {
                                 if ui.button(tr("c.mve_audio_pick")).clicked()
-                                    && let Some(p) = rfd::FileDialog::new().add_filter("audio", &["wav", "acm", "mp3"]).pick_file()
+                                    && let Some(p) = rfd::FileDialog::new().add_filter("audio", &["wav", "acm", "mp3", "WAV", "ACM", "MP3"]).pick_file()
                                 {
                                     self.mve_audio = Some(p);
                                 }
@@ -382,7 +390,7 @@ impl ConvertUi {
                                 }
                             }
                             if ui.button(tr("c.out_source")).clicked() {
-                                self.s.out_dir = src.dir();
+                                self.s.out_dir = if self.batch.is_some() { None } else { src.dir() };
                             }
                             let last = self.s.last_out_dir.clone();
                             if ui.add_enabled(last.is_some(), egui::Button::new(tr("c.out_last"))).clicked() {

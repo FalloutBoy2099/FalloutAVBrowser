@@ -17,13 +17,19 @@ pub enum Kind {
 }
 
 pub fn kind_of(p: &Path) -> Option<Kind> {
-    match p.extension()?.to_string_lossy().to_ascii_lowercase().as_str() {
-        "acm" => Some(Kind::Acm),
-        "mve" => Some(Kind::Mve),
-        "wav" => Some(Kind::Wav),
-        "mp3" => Some(Kind::Mp3),
-        "bik" => Some(Kind::Bik),
-        _ => None,
+    let ext = p.extension()?.to_str()?;
+    if ext.eq_ignore_ascii_case("acm") {
+        Some(Kind::Acm)
+    } else if ext.eq_ignore_ascii_case("mve") {
+        Some(Kind::Mve)
+    } else if ext.eq_ignore_ascii_case("wav") {
+        Some(Kind::Wav)
+    } else if ext.eq_ignore_ascii_case("mp3") {
+        Some(Kind::Mp3)
+    } else if ext.eq_ignore_ascii_case("bik") {
+        Some(Kind::Bik)
+    } else {
+        None
     }
 }
 

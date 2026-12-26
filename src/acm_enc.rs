@@ -224,6 +224,11 @@ fn analyze(data: &mut [f64], level: u32) {
     }
 }
 
+fn noise_gain_cached() -> f64 {
+    static GAIN: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+    *GAIN.get_or_init(|| noise_gain(LEVEL))
+}
+
 fn noise_gain(level: u32) -> f64 {
     let columns = 1usize << level;
     let rows = 8;
@@ -260,7 +265,7 @@ pub fn encode(samples: &[i16], rate: u32, channels: u16, header_channels: u16, s
         bail!("aucun échantillon");
     }
     if lossless {
-        return Ok(encode_linear(samples, rate, header_channels));
+        return encode_linear(samples, rate, header_channels, cancel);
     }
     let level = LEVEL;
     let columns = 1usize << level;
@@ -282,7 +287,7 @@ pub fn encode(samples: &[i16], rate: u32, channels: u16, header_channels: u16, s
     }
     analyze(&mut coef, level);
 
-    let gain = noise_gain(level);
+    let gain = noise_gain_cached();
     let noise_ratio = 10f64.powf(-snr_db / 10.0);
     let largest_index = ((1i32 << 15) - 1).min(MAX_INDEX) as f64;
 
@@ -329,12 +334,15 @@ pub fn encode(samples: &[i16], rate: u32, channels: u16, header_channels: u16, s
 }
 
 /// Sans perte (niveau 0) : chaque bloc n'utilise que les bits dont il a besoin.
-fn encode_linear(samples: &[i16], rate: u32, header_channels: u16) -> Vec<u8> {
+fn encode_linear(samples: &[i16], rate: u32, header_channels: u16, cancel: &dyn Fn() -> bool) -> Result<Vec<u8>> {
     let block_count = samples.len().div_ceil(MAX_ROWS);
     let rows = samples.len().div_ceil(block_count);
     let mut bits = BitWriter::new();
     header(&mut bits, samples.len(), rate, header_channels, 0, rows);
     for block in 0..block_count {
+        if cancel() {
+            bail!("annulé");
+        }
         let offset = block * rows;
         let count = rows.min(samples.len() - offset);
         let part = &samples[offset..offset + count];
@@ -360,5 +368,5 @@ fn encode_linear(samples: &[i16], rate: u32, header_channels: u16) -> Vec<u8> {
             bits.put(middle, width as u32);
         }
     }
-    bits.finish()
+    Ok(bits.finish())
 }

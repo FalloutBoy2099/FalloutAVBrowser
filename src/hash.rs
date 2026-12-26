@@ -11,7 +11,7 @@ pub fn sha256_hex_progress(data: &[u8], mut progress: impl FnMut(f32)) -> String
     let mut h = Sha256::new();
     for (i, chunk) in data.chunks(16 << 20).enumerate() {
         h.update(chunk);
-        progress(((i + 1) * (16 << 20)).min(data.len()) as f32 / data.len().max(1) as f32);
+        progress(((i as u64 + 1) * (16 << 20)).min(data.len() as u64) as f32 / data.len().max(1) as f32);
     }
     h.finalize().iter().map(|b| format!("{b:02x}")).collect()
 }

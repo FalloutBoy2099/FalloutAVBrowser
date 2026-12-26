@@ -40,11 +40,11 @@ fn run(name: &str, frames: Vec<Vec<u8>>, w: usize, h: usize, fps: f64, pcm: Opti
 
 /// Même image à la précision d'une palette MVE (6 bits par canal) ?
 fn same(a: &[u8], b: &[u8]) -> bool {
-    a.len() == b.len() && a.chunks_exact(4).zip(b.chunks_exact(4)).all(|(x, y)| (0..3).all(|k| x[k] >> 2 == y[k] >> 2))
+    a.len() == b.len() && a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0).all(|(x, y)| (0..3).all(|k| x[k] >> 2 == y[k] >> 2))
 }
 
 fn max_diff(a: &[u8], b: &[u8]) -> i32 {
-    a.chunks_exact(4).zip(b.chunks_exact(4)).flat_map(|(x, y)| (0..3).map(move |k| (x[k] as i32 - y[k] as i32).abs())).max().unwrap_or(0)
+    a.as_chunks::<4>().0.iter().zip(b.as_chunks::<4>().0).flat_map(|(x, y)| (0..3).map(move |k| (x[k] as i32 - y[k] as i32).abs())).max().unwrap_or(0)
 }
 
 /// Fond dégradé de 100 couleurs et carré qui se déplace.

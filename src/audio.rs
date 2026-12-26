@@ -68,18 +68,7 @@ impl Output {
         macro_rules! build {
             ($t:ty) => {{
                 let st = st.clone();
-                dev.build_output_stream(
-                    &sc,
-                    move |out: &mut [$t], _| {
-                        let mut tmp = vec![0f32; out.len()];
-                        fill(&st, &mut tmp, ch, rate);
-                        for (o, v) in out.iter_mut().zip(tmp) {
-                            *o = <$t as cpal::FromSample<f32>>::from_sample_(v);
-                        }
-                    },
-                    err,
-                    None,
-                )
+                dev.build_output_stream(&sc, move |out: &mut [$t], _| fill(&st, out, ch, rate), err, None)
             }};
         }
         let stream = match fmt {
@@ -94,9 +83,13 @@ impl Output {
         Ok(stream)
     }
 
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.st.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// Charge un tampon (sans démarrer). `None` : silence.
     pub fn set(&self, pcm: Option<Pcm>) {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.lock();
         s.pcm = pcm;
         s.pos = 0.0;
         s.playing = false;
@@ -104,7 +97,7 @@ impl Output {
     }
 
     pub fn play(&self) {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.lock();
         if let Some(p) = &s.pcm
             && s.pos >= p.frames() as f64
         {
@@ -115,32 +108,35 @@ impl Output {
     }
 
     pub fn pause(&self) {
-        self.st.lock().unwrap().playing = false;
+        self.lock().playing = false;
     }
 
     pub fn stop(&self) {
-        let mut s = self.st.lock().unwrap();
+        let mut s = self.lock();
         s.playing = false;
         s.pos = 0.0;
     }
 
     pub fn is_playing(&self) -> bool {
-        self.st.lock().unwrap().playing
+        self._stream.is_some() && self.lock().playing
     }
 
     /// Vrai (une seule fois) quand la piste vient de se terminer.
     pub fn take_finished(&self) -> bool {
-        std::mem::take(&mut self.st.lock().unwrap().finished)
+        std::mem::take(&mut self.lock().finished)
     }
 
     /// Position en secondes.
     pub fn position(&self) -> f64 {
-        let s = self.st.lock().unwrap();
+        let s = self.lock();
         s.pcm.as_ref().map_or(0.0, |p| s.pos / p.rate.max(1) as f64)
     }
 
     pub fn seek(&self, secs: f64) {
-        let mut s = self.st.lock().unwrap();
+        if !secs.is_finite() {
+            return;
+        }
+        let mut s = self.lock();
         if let Some(p) = &s.pcm {
             let max = p.frames() as f64;
             s.pos = (secs * p.rate as f64).clamp(0.0, max);
@@ -148,15 +144,19 @@ impl Output {
     }
 
     pub fn set_volume(&self, v: f32) {
-        self.st.lock().unwrap().volume = v.clamp(0.0, 1.0);
+        if v.is_finite() {
+            self.lock().volume = v.clamp(0.0, 1.0);
+        }
     }
 
     pub fn set_speed(&self, v: f32) {
-        self.st.lock().unwrap().speed = v.clamp(0.2, 5.0) as f64;
+        if v.is_finite() {
+            self.lock().speed = v.clamp(0.2, 5.0) as f64;
+        }
     }
 
     pub fn set_looping(&self, l: bool) {
-        self.st.lock().unwrap().looping = l;
+        self.lock().looping = l;
     }
 }
 
@@ -166,27 +166,42 @@ impl Default for Output {
     }
 }
 
-fn fill(st: &Mutex<State>, out: &mut [f32], ch: usize, dev_rate: f64) {
-    let Ok(mut s) = st.lock() else { return };
+fn fill<T: cpal::FromSample<f32> + Copy>(st: &Mutex<State>, out: &mut [T], ch: usize, dev_rate: f64) {
+    let silence = T::from_sample_(0.0);
+    let Ok(mut s) = st.try_lock() else {
+        out.fill(silence);
+        return;
+    };
     let (playing, vol, looping) = (s.playing, s.volume, s.looping);
-    let Some(pcm) = s.pcm.clone() else { return };
+    let Some(pcm) = s.pcm.clone() else {
+        out.fill(silence);
+        return;
+    };
     if !playing || ch == 0 {
+        out.fill(silence);
         return;
     }
-    let step = pcm.rate.max(1) as f64 / dev_rate * s.speed;
+    let step = pcm.rate.max(1) as f64 / dev_rate.max(1.0) * s.speed;
     let sc = pcm.channels.max(1) as usize;
     let frames = pcm.frames();
     let at = |f: usize, c: usize| -> f32 { pcm.samples.get(f * sc + c.min(sc - 1)).copied().unwrap_or(0) as f32 / 32768.0 };
     let mut pos = s.pos;
+    let mut ended = false;
     for frame in out.chunks_mut(ch) {
+        if ended {
+            frame.fill(silence);
+            continue;
+        }
         if pos >= frames as f64 {
             if looping && frames > 0 {
-                pos -= frames as f64;
+                pos %= frames as f64;
             } else {
                 s.playing = false;
                 s.finished = true;
                 pos = frames as f64;
-                break;
+                ended = true;
+                frame.fill(silence);
+                continue;
             }
         }
         let i = pos as usize;
@@ -196,7 +211,7 @@ fn fill(st: &Mutex<State>, out: &mut [f32], ch: usize, dev_rate: f64) {
             // Mono : même signal partout ; stéréo : gauche / droite ; autres canaux : repli sur le dernier.
             let a = at(i, c);
             let b = at(j, c);
-            *o = (a + (b - a) * t) * vol;
+            *o = T::from_sample_((a + (b - a) * t) * vol);
         }
         pos += step;
     }

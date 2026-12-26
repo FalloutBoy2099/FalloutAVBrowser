@@ -35,14 +35,17 @@ pub(super) fn encode_inner(src: &mut dyn FrameSource, pcm: Option<&Pcm>, dest: &
         bail!("vidéo vide");
     }
     let (sw, sh) = (src.width(), src.height());
+    if sw == 0 || sh == 0 {
+        bail!("dimensions vidéo invalides ({sw}x{sh})");
+    }
     let first = opts.first.max(1) - 1;
     let last = if opts.last == 0 { n_src - 1 } else { (opts.last - 1).min(n_src - 1) };
     if first > last {
         bail!("plage d'images vide");
     }
     let count_src = last - first + 1;
-    let src_fps = src.fps();
-    let out_fps = if opts.fps > 0.0 { opts.fps.clamp(1.0, 60.0) } else { src_fps };
+    let src_fps = if src.fps().is_finite() && src.fps() > 0.0 { src.fps() } else { 15.0 };
+    let out_fps = if opts.fps.is_finite() && opts.fps > 0.0 { opts.fps.clamp(1.0, 60.0) } else { src_fps.clamp(1.0, 60.0) };
     let n_out = if (out_fps - src_fps).abs() < 1e-6 { count_src } else { ((count_src as f64 * out_fps / src_fps).round() as usize).max(1) };
     // Image source de chaque image de sortie.
     let src_of = |j: usize| (first + (j as f64 * src_fps / out_fps) as usize).min(last);
@@ -107,7 +110,7 @@ pub(super) fn encode_inner(src: &mut dyn FrameSource, pcm: Option<&Pcm>, dest: &
         let a = resample(p, AUDIO_RATE);
         let src_ch = p.channels.max(1) as usize;
         // Plus de deux canaux : on garde les deux premiers.
-        if src_ch > 2 { a.chunks(src_ch).flat_map(|c| [c[0], c[1]]).collect() } else { a }
+        if src_ch > 2 { a.chunks_exact(src_ch).flat_map(|c| [c[0], c[1]]).collect() } else { a }
     });
 
     let stream = Stream { w, h, fps: out_fps, frames: n_out, init_pal: &pal, audio: audio.as_deref(), ach, allow_motion: opts.profile != Profile::Old };

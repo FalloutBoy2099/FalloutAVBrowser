@@ -32,9 +32,10 @@ pub fn set_many(items: &[(String, String)]) {
     if changed.is_empty() {
         return;
     }
-    imp::set_many(&changed);
-    for (k, v) in changed {
-        known.insert(k, v);
+    if imp::set_many(&changed) {
+        for (k, v) in changed {
+            known.insert(k, v);
+        }
     }
 }
 
@@ -135,22 +136,29 @@ mod imp {
                 return out;
             }
             let mut index = 0;
+            let mut name = vec![0u16; 16384];
+            let mut data = vec![0u8; 1 << 16];
             loop {
-                let mut name = vec![0u16; 16384];
                 let mut name_len = name.len() as u32;
-                let mut data = vec![0u8; 1 << 16];
                 let mut data_len = data.len() as u32;
                 let mut kind = 0u32;
                 let r = RegEnumValueW(h, index, name.as_mut_ptr(), &mut name_len, std::ptr::null(), &mut kind, data.as_mut_ptr(), &mut data_len);
-                index += 1;
                 match r {
                     0 => {
+                        index += 1;
                         if kind == REG_SZ {
-                            let units: Vec<u16> = data[..data_len as usize].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).take_while(|&c| c != 0).collect();
+                            let units: Vec<u16> = data[..data_len as usize].as_chunks::<2>().0.iter().map(|&c| u16::from_le_bytes(c)).take_while(|&c| c != 0).collect();
                             out.insert(String::from_utf16_lossy(&name[..name_len as usize]), String::from_utf16_lossy(&units));
                         }
                     }
-                    234 => {} // ERROR_MORE_DATA : valeur trop grande, ignorée
+                    234 => {
+                        // ERROR_MORE_DATA : agrandit le tampon et réessaie la même entrée.
+                        if (data_len as usize) > data.len() && (data_len as usize) <= (4 << 20) {
+                            data.resize(data_len as usize, 0);
+                        } else {
+                            index += 1;
+                        }
+                    }
                     _ => break,
                 }
             }
@@ -175,20 +183,24 @@ mod imp {
         }
     }
 
-    pub fn set_many(items: &[(String, String)]) {
+    pub fn set_many(items: &[(String, String)]) -> bool {
         let k = wide(KEY);
         let mut h: HKEY = std::ptr::null_mut();
+        let mut ok = true;
         // SAFETY : voir `get_all`.
         unsafe {
             if RegCreateKeyExW(HKEY_CURRENT_USER, k.as_ptr(), 0, std::ptr::null(), REG_OPTION_NON_VOLATILE, KEY_WRITE, std::ptr::null(), &mut h, std::ptr::null_mut()) != 0 {
-                return;
+                return false;
             }
             for (name, value) in items {
                 let (n, v) = (wide(name), wide(value));
-                RegSetValueExW(h, n.as_ptr(), 0, REG_SZ, v.as_ptr() as *const u8, (v.len() * 2) as u32);
+                if RegSetValueExW(h, n.as_ptr(), 0, REG_SZ, v.as_ptr() as *const u8, (v.len() * 2) as u32) != 0 {
+                    ok = false;
+                }
             }
             RegCloseKey(h);
         }
+        ok
     }
 }
 
@@ -212,8 +224,8 @@ mod imp {
         }
     }
 
-    pub fn set_many(items: &[(String, String)]) {
-        let Some(f) = file() else { return };
+    pub fn set_many(items: &[(String, String)]) -> bool {
+        let Some(f) = file() else { return false };
         let mut all = get_all();
         for (k, v) in items {
             all.insert(k.clone(), v.clone());
@@ -222,6 +234,7 @@ mod imp {
             let _ = std::fs::create_dir_all(d);
         }
         let text: String = all.iter().map(|(k, v)| format!("{k}={v}\n")).collect();
-        let _ = std::fs::write(f, text);
+        let tmp = f.with_extension("txt.tmp");
+        std::fs::write(&tmp, text).and_then(|()| std::fs::rename(&tmp, &f)).is_ok()
     }
 }

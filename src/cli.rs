@@ -22,8 +22,14 @@ pub fn run(args: &[String]) -> i32 {
 }
 
 fn run_inner(args: &[String]) -> anyhow::Result<()> {
-    let a = |i: usize| args.get(i).map(String::as_str).ok_or_else(|| anyhow::anyhow!("arguments manquants (voir cli.rs)"));
-    match args[0].as_str() {
+    let Some(cmd) = args.first().map(String::as_str) else {
+        anyhow::bail!("arguments manquants (voir --help)");
+    };
+    let a = |i: usize| args.get(i).map(String::as_str).ok_or_else(|| anyhow::anyhow!("arguments manquants (voir --help)"));
+    match cmd {
+        "--help" | "-h" | "/?" => {
+            println!("Usage :\n  --info  <fichier>\n  --ls    <archive.dat> [filtre]\n  --wav   <fichier> <sortie.wav>\n  --frame <fichier.mve|bik> <n> <sortie.png>\n  --convert <fichier> <cible> <dossier> [fréquence] [canaux] [normaliser 0/1]");
+        }
         "--info" => {
             let l = media::load(Path::new(a(1)?), ChannelMode::Auto)?;
             println!("{:?}, {} octets", l.kind, l.size);
@@ -88,12 +94,15 @@ fn run_inner(args: &[String]) -> anyhow::Result<()> {
             let l = media::load(Path::new(a(1)?), ChannelMode::Auto)?;
             let m = l.video.ok_or_else(|| anyhow::anyhow!("pas de vidéo"))?;
             let n: usize = a(2)?.parse()?;
+            if n >= m.frame_count() {
+                anyhow::bail!("image {n} hors limites (0..{})", m.frame_count());
+            }
             let mut d = VideoDecoder::new(&m);
             d.seek_to(m.key_before(n));
             while d.position() <= n && d.step(&m) {}
             std::fs::write(a(3)?, crate::png::encode_rgba(m.width() as u32, m.height() as u32, &d.rgba()))?;
         }
-        _ => anyhow::bail!("option inconnue : {}", args[0]),
+        _ => anyhow::bail!("option inconnue : {cmd}"),
     }
     Ok(())
 }

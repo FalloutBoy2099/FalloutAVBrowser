@@ -155,6 +155,9 @@ pub fn special_folders() -> Vec<(&'static str, PathBuf)> {
         unsafe {
             let hr = SHGetKnownFolderPath(id, 0, std::ptr::null_mut(), &mut p);
             if hr != 0 || p.is_null() {
+                if !p.is_null() {
+                    CoTaskMemFree(p as *const _);
+                }
                 return None;
             }
             let mut len = 0;
@@ -250,12 +253,15 @@ impl DirNode {
     }
 
     fn reload(&mut self) {
-        let expanded: Vec<(PathBuf, bool)> = self.children.iter().map(|c| (c.path.clone(), c.expanded)).collect();
+        let mut prev: std::collections::HashMap<PathBuf, DirNode> = self.children.drain(..).map(|c| (c.path.clone(), c)).collect();
         self.loaded = false;
         self.load();
         for c in &mut self.children {
-            if let Some((_, e)) = expanded.iter().find(|(p, _)| *p == c.path) {
-                c.expanded = *e;
+            if let Some(old) = prev.remove(&c.path)
+                && old.expanded
+            {
+                *c = old;
+                c.reload();
             }
         }
     }
@@ -295,10 +301,10 @@ impl Tree {
 
     fn find_mut<'a>(nodes: &'a mut [DirNode], path: &Path) -> Option<&'a mut DirNode> {
         for n in nodes.iter_mut() {
-            if n.path == path {
+            if path_eq(&n.path, path) {
                 return Some(n);
             }
-            if path.starts_with(&n.path) {
+            if path_starts_with(path, &n.path) {
                 n.load();
                 if let Some(f) = Self::find_mut(&mut n.children, path) {
                     return Some(f);
@@ -310,10 +316,10 @@ impl Tree {
 
     fn find<'a>(nodes: &'a [DirNode], path: &Path) -> Option<&'a DirNode> {
         for n in nodes {
-            if n.path == path {
+            if path_eq(&n.path, path) {
                 return Some(n);
             }
-            if path.starts_with(&n.path)
+            if path_starts_with(path, &n.path)
                 && let Some(f) = Self::find(&n.children, path)
             {
                 return Some(f);
@@ -484,4 +490,32 @@ impl Tree {
         }
         self.rebuild();
     }
+}
+
+#[cfg(windows)]
+fn path_eq(a: &Path, b: &Path) -> bool {
+    a.as_os_str().to_string_lossy().eq_ignore_ascii_case(&b.as_os_str().to_string_lossy())
+}
+
+#[cfg(not(windows))]
+fn path_eq(a: &Path, b: &Path) -> bool {
+    a == b
+}
+
+#[cfg(windows)]
+fn path_starts_with(path: &Path, base: &Path) -> bool {
+    let mut pb = base.components();
+    let mut pp = path.components();
+    for cb in &mut pb {
+        let Some(cp) = pp.next() else { return false };
+        if !cb.as_os_str().to_string_lossy().eq_ignore_ascii_case(&cp.as_os_str().to_string_lossy()) {
+            return false;
+        }
+    }
+    true
+}
+
+#[cfg(not(windows))]
+fn path_starts_with(path: &Path, base: &Path) -> bool {
+    path.starts_with(base)
 }

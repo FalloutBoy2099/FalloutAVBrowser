@@ -85,6 +85,9 @@ impl App {
         let (Some(tex), Some(video)) = (self.tex.clone(), self.loaded.as_ref().and_then(|l| l.video.clone())) else { return ev };
         ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
         let (w, h) = (video.width() as f32, video.height() as f32);
+        if w <= 0.0 || h <= 0.0 {
+            return ev;
+        }
         let fit_scale = (rect.width() / w).min(rect.height() / h).max(0.01);
         // Molette : zoom ; glisser : déplacement ; double-clic : ajuster / 100 % ; clic : lecture / pause.
         if resp.hovered() {
@@ -122,15 +125,26 @@ impl App {
         }
         let dur = self.duration();
         let wave = Rect::from_min_max(pos2(rect.left() + 24.0, rect.top() + 56.0), pos2(rect.right() - 24.0, rect.bottom() - 24.0));
+        if wave.width() <= 1.0 || wave.height() <= 1.0 {
+            return ev;
+        }
         let mid = wave.center().y;
         let n = self.peaks.len();
+        let cols = n.min(wave.width().ceil() as usize).max(1);
         let [wr, wg, wb] = self.settings.wave_color;
         let col = Color32::from_rgb(wr, wg, wb);
         let played = if dur > 0.0 { (self.vt / dur).clamp(0.0, 1.0) as f32 } else { 0.0 };
-        let thick = (wave.width() / n as f32).max(1.0);
-        for (i, (lo, hi)) in self.peaks.iter().enumerate() {
-            let x = wave.left() + wave.width() * (i as f32 + 0.5) / n as f32;
-            let c = if (i as f32 / n as f32) < played { col } else { col.gamma_multiply(0.45) };
+        let thick = (wave.width() / cols as f32).max(1.0);
+        for i in 0..cols {
+            let a = i * n / cols;
+            let b = ((i + 1) * n / cols).max(a + 1).min(n);
+            let (mut lo, mut hi) = (1.0f32, -1.0f32);
+            for &(l, h) in &self.peaks[a..b] {
+                lo = lo.min(l);
+                hi = hi.max(h);
+            }
+            let x = wave.left() + wave.width() * (i as f32 + 0.5) / cols as f32;
+            let c = if (i as f32 / cols as f32) < played { col } else { col.gamma_multiply(0.45) };
             let (y0, y1) = (mid - hi.min(1.0) * wave.height() * 0.5, mid - lo.max(-1.0) * wave.height() * 0.5);
             ui.painter().line_segment([pos2(x, y0), pos2(x, y1.max(y0 + 1.0))], Stroke::new(thick, c));
         }

@@ -56,7 +56,7 @@ impl Bink {
         if version == b'b' {
             bail!("Bink révision b non prise en charge");
         }
-        let file_size = u32le(&data, 4)? as usize + 8;
+        let file_size = (u32le(&data, 4)? as usize).saturating_add(8);
         let n_frames = u32le(&data, 8)? as usize;
         let (width, height) = (u32le(&data, 20)? as usize, u32le(&data, 24)? as usize);
         let (fps_num, fps_den) = (u32le(&data, 28)?, u32le(&data, 32)?);
@@ -83,6 +83,12 @@ impl Bink {
             p += 4 * n_audio; // identifiants
         }
         // Table des images : positions (bit 0 : image clé).
+        let Some(table_end) = n_frames.checked_mul(4).and_then(|n| p.checked_add(n)) else {
+            bail!("table des images invalide");
+        };
+        if table_end > data.len() {
+            bail!("table des images tronquée");
+        }
         let mut frames = Vec::with_capacity(n_frames);
         let mut next = u32le(&data, p)? as usize;
         p += 4;
@@ -124,12 +130,18 @@ impl Bink {
         let mut p = f.pos;
         let mut audio = Vec::new();
         for _ in 0..n_audio {
+            if p.checked_add(4).is_none_or(|e| e > end) {
+                bail!("taille audio invalide");
+            }
             let sz = u32le(d, p)? as usize;
-            if p + 4 + sz > end {
+            let Some(next) = p.checked_add(4).and_then(|v| v.checked_add(sz)) else {
+                bail!("taille audio invalide");
+            };
+            if next > end {
                 bail!("taille audio invalide");
             }
             audio.push((p + 4, sz));
-            p += 4 + sz;
+            p = next;
         }
         Ok((p, end - p, audio))
     }
@@ -1086,6 +1098,9 @@ fn read_dct_coeffs(br: &mut Br, block: &mut [i32; 64], scan: &[u8; 64]) -> Resul
                     if br.bit() != 0 { -t } else { t }
                 }
             };
+            if list_end >= 120 || list_start < 4 {
+                bail!("liste de coefficients Bink trop longue");
+            }
             match mode {
                 0 | 2 => {
                     if mode == 0 {
@@ -1183,6 +1198,9 @@ fn read_residue(br: &mut Br, block: &mut [i16; 64], mut masks_count: i32) {
             }
             let mut ccoef = coef_list[list_pos];
             let mode = mode_list[list_pos];
+            if list_end >= 120 || list_start < 4 {
+                return;
+            }
             match mode {
                 0 | 2 => {
                     if mode == 0 {
@@ -1200,8 +1218,10 @@ fn read_residue(br: &mut Br, block: &mut [i16; 64], mut masks_count: i32) {
                             mode_list[list_start] = 3;
                         } else {
                             let p = BINK_SCAN[ccoef as usize & 63] as usize;
-                            nz[nz_count & 63] = p;
-                            nz_count += 1;
+                            if nz_count < 64 {
+                                nz[nz_count] = p;
+                                nz_count += 1;
+                            }
                             let v = if br.bit() != 0 { -mask } else { mask };
                             block[p] = v as i16;
                             masks_count -= 1;
@@ -1223,8 +1243,10 @@ fn read_residue(br: &mut Br, block: &mut [i16; 64], mut masks_count: i32) {
                 }
                 _ => {
                     let p = BINK_SCAN[ccoef as usize & 63] as usize;
-                    nz[nz_count & 63] = p;
-                    nz_count += 1;
+                    if nz_count < 64 {
+                        nz[nz_count] = p;
+                        nz_count += 1;
+                    }
                     let v = if br.bit() != 0 { -mask } else { mask };
                     block[p] = v as i16;
                     coef_list[list_pos] = 0;
@@ -1388,7 +1410,7 @@ impl AudioDec {
         let mut bands = vec![0usize; num_bands + 1];
         bands[0] = 2;
         for i in 1..num_bands {
-            bands[i] = ((CRITICAL_FREQS[i - 1] as u64 * frame_len as u64 / half) as usize) & !1;
+            bands[i] = (((CRITICAL_FREQS[i - 1] as u64 * frame_len as u64 / half) as usize) & !1).max(bands[i - 1]);
         }
         bands[num_bands] = frame_len;
         Ok(AudioDec { rdft, version_b, chans, frame_len, overlap, bands, num_bands, quant_table, root, previous: vec![vec![0.0; overlap]; 6], first: true })
@@ -1398,7 +1420,7 @@ impl AudioDec {
     fn decode_packet(&mut self, pkt: &[u8], out: &mut Vec<i16>) {
         let mut br = Br::new(pkt);
         br.pos += 32; // taille décodée annoncée
-        while br.left() > 0 {
+        while br.left() > 0 && out.len() < crate::audio::MAX_SAMPLES {
             let mut planes: Vec<Vec<f32>> = Vec::new();
             let mut off = 0;
             let mut failed = false;
@@ -1484,7 +1506,7 @@ impl AudioDec {
                     }
                 } else {
                     while i < j {
-                        if k < self.bands.len() && self.bands[k] == i {
+                        while k < self.bands.len() && self.bands[k] <= i {
                             q = quant[k.min(24)];
                             k += 1;
                         }

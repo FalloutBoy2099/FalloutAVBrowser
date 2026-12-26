@@ -8,11 +8,7 @@ use std::time::{Duration, Instant};
 impl App {
     pub(crate) fn handle_input(&mut self, ctx: &egui::Context) {
         // Une fenêtre modale ouverte garde la main.
-        if self.folder_dlg.is_some() || self.expand_confirm.is_some() {
-            return;
-        }
-        if self.show_about && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
-            self.show_about = false;
+        if self.folder_dlg.is_some() || self.expand_confirm.is_some() || self.rename_dlg.is_some() || self.conv.open || self.show_about {
             return;
         }
         let dropped: Vec<PathBuf> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());

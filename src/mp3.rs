@@ -35,8 +35,16 @@ pub fn decode(data: &[u8]) -> Result<Mp3> {
         match dec.decode(&pkt) {
             Ok(audio) => {
                 let spec = *audio.spec();
-                channels = spec.channels.count() as u16;
-                rate = spec.rate;
+                let pkt_ch = spec.channels.count() as u16;
+                if pkt_ch == 0 || spec.rate == 0 {
+                    continue;
+                }
+                if channels == 0 {
+                    channels = pkt_ch;
+                    rate = spec.rate;
+                } else if pkt_ch != channels || spec.rate != rate {
+                    continue;
+                }
                 if buf.as_ref().is_none_or(|b| b.capacity() < audio.capacity() * channels as usize) {
                     buf = Some(SampleBuffer::<i16>::new(audio.capacity() as u64, spec));
                 }

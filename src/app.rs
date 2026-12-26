@@ -192,14 +192,16 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>, initial: Option<PathBuf>) -> App {
         // Registre (Windows) ou fichier de préférences ; au premier lancement, reprise de l'ancien fichier `app.ron`.
-        let settings: Settings = crate::store::load_struct().or_else(|| cc.storage.and_then(|s| eframe::get_value(s, SETTINGS_KEY))).unwrap_or_default();
+        let mut settings: Settings = crate::store::load_struct().or_else(|| cc.storage.and_then(|s| eframe::get_value(s, SETTINGS_KEY))).unwrap_or_default();
+        settings.speed = settings.speed.clamp(0.2, 5.0);
         let forced = std::env::var("FAV_LANG").ok().and_then(|c| Lang::ALL.iter().copied().find(|l| l.code() == c.to_lowercase()));
         i18n::set_lang(forced.or(settings.lang).unwrap_or_else(Lang::detect));
         let (tx, rx) = channel();
         let out = Output::new();
+        let audio_err = out.device_error.clone();
         out.set_volume(settings.volume);
         out.set_looping(settings.looping && !settings.auto_next);
-        out.set_speed(settings.speed.clamp(0.2, 5.0));
+        out.set_speed(settings.speed);
         let mut app = App {
             tree: Tree::new(),
             files: Vec::new(),
@@ -265,6 +267,9 @@ impl App {
                     app.reveal_in_tree();
                 }
             }
+        }
+        if let Some(err) = audio_err {
+            app.toast(err);
         }
         app
     }
@@ -357,6 +362,7 @@ impl App {
     pub fn open_dir(&mut self, ctx: &egui::Context, dir: &Path, open_first: bool) {
         self.tree.reveal_dir(dir);
         self.multi.clear();
+        self.multi_anchor = None;
         self.settings.last_dir = Some(dir.to_path_buf());
         self.files = self.tree.files_of(dir);
         self.index = None;
@@ -534,6 +540,9 @@ impl App {
     }
 
     pub(crate) fn seek(&mut self, t: f64) {
+        if !t.is_finite() {
+            return;
+        }
         self.vt = t.clamp(0.0, self.duration());
         self.out.seek(self.vt);
         self.last_tick = Instant::now();
@@ -618,8 +627,8 @@ impl App {
     }
 
     pub(crate) fn zoom_actual(&mut self) {
-        self.fit = false;
         let old = if self.fit { self.cur_scale } else { self.zoom };
+        self.fit = false;
         self.pan *= 1.0 / old.max(1e-6);
         self.zoom = 1.0;
     }
@@ -636,6 +645,7 @@ impl App {
 
     /// Ouvre la fenêtre « Convertir le fichier… ».
     pub(crate) fn open_convert(&mut self) {
+        self.conv.batch = None;
         if let Some(src) = self.conv_source() {
             self.conv.open_for(&src);
         }
@@ -779,7 +789,7 @@ impl App {
     }
 
     pub(crate) fn pick_file(&mut self, ctx: &egui::Context) {
-        let mut d = rfd::FileDialog::new().set_title(tr("m.open_file")).add_filter("ACM / MP3 / WAV / MVE / BIK", &["acm", "mp3", "wav", "mve", "bik"]);
+        let mut d = rfd::FileDialog::new().set_title(tr("m.open_file")).add_filter("ACM / MP3 / WAV / MVE / BIK", &["acm", "mp3", "wav", "mve", "bik", "ACM", "MP3", "WAV", "MVE", "BIK"]);
         if let Some(dir) = &self.settings.last_dir {
             d = d.set_directory(crate::dat::real_parent(dir).unwrap_or_else(|| dir.clone()));
         }

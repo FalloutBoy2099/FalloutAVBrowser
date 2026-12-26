@@ -98,7 +98,7 @@ pub fn run(job: Job, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBoo
     let mut written = Vec::new();
     match job.s.target {
         Target::Mp3 | Target::Ogg | Target::Flac => {
-            written.push(encode_audio(&job, &ext, done, total)?);
+            written.push(encode_audio(&job, &ext, done, total, cancel)?);
         }
         Target::Video => {
             written.push(encode_video(&job, &ext, done, total, cancel)?);
@@ -146,6 +146,9 @@ pub fn run(job: Job, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBoo
         Target::FramePng | Target::Sequence => {
             let v = job.source.video.clone().ok_or_else(|| anyhow!("pas de vidéo"))?;
             let n = v.frame_count();
+            if n == 0 {
+                bail!("{}", tr("c.empty"));
+            }
             let (first, last) = if job.s.target == Target::FramePng {
                 (job.source.frame.min(n.saturating_sub(1)), job.source.frame.min(n.saturating_sub(1)))
             } else {
@@ -226,7 +229,7 @@ pub(super) fn strs(a: &mut Vec<String>, xs: &[&str]) {
 }
 
 /// Audio MP3 / OGG / FLAC : les échantillons traités sont envoyés à ffmpeg.
-pub(super) fn encode_audio(job: &Job, ext: &str, done: &AtomicUsize, total: &AtomicUsize) -> Result<PathBuf> {
+pub(super) fn encode_audio(job: &Job, ext: &str, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBool) -> Result<PathBuf> {
     let exe = ffmpeg::find(job.s.ffmpeg.as_deref()).ok_or_else(ffmpeg::missing)?;
     let p = job.source.pcm.as_ref().ok_or_else(|| anyhow!("pas d'audio"))?;
     total.store(1, Ordering::Relaxed);
@@ -265,11 +268,21 @@ pub(super) fn encode_audio(job: &Job, ext: &str, done: &AtomicUsize, total: &Ato
     args.push(dest.to_string_lossy().to_string());
     let partial = Partial(Some(dest));
     let mut proc = ffmpeg::spawn(&exe, &args)?;
-    let bytes: Vec<u8> = samples.iter().flat_map(|s| s.to_le_bytes()).collect();
-    if proc.write(&bytes).is_err() {
-        // ffmpeg s'est arrêté : son message d'erreur explique pourquoi.
-        proc.finish()?;
-        bail!("ffmpeg");
+    let mut buf = Vec::with_capacity(65536);
+    for chunk in samples.chunks(32768) {
+        if cancel.load(Ordering::Relaxed) {
+            proc.abort();
+            bail!("{}", tr("c.cancelled"));
+        }
+        buf.clear();
+        for &s in chunk {
+            buf.extend_from_slice(&s.to_le_bytes());
+        }
+        if proc.write(&buf).is_err() {
+            // ffmpeg s'est arrêté : son message d'erreur explique pourquoi.
+            proc.finish()?;
+            bail!("ffmpeg");
+        }
     }
     proc.finish()?;
     done.store(1, Ordering::Relaxed);

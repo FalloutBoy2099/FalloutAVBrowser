@@ -180,7 +180,7 @@ fn cache() -> &'static Mutex<HashMap<PathBuf, Slot>> {
 
 /// Oublie l'index d'une archive (après « Actualiser » : elle a pu changer sur le disque) ; son fichier est alors refermé.
 pub fn forget(path: &Path) {
-    cache().lock().unwrap().remove(path);
+    cache().lock().unwrap_or_else(|e| e.into_inner()).remove(path);
 }
 
 /// Extension d'archive : `.dat`, `.zip`, `.7z`, ou `.patch0` à `.patch9` (correctifs d'Arcanum, même format que `.dat`).
@@ -220,6 +220,7 @@ pub enum Stat {
 pub fn stat(path: &Path) -> Option<Stat> {
     let (arch, inner) = split(path)?;
     let dat = Dat::open(&arch).ok()?;
+    let inner = norm(&inner);
     if inner.is_empty() {
         return Some(Stat::Dir);
     }
@@ -261,17 +262,36 @@ pub fn real_parent(path: &Path) -> Option<PathBuf> {
 pub fn walk(dir: &Path) -> Vec<(PathBuf, PathBuf)> {
     let Some((arch, inner)) = split(dir) else { return Vec::new() };
     let Ok(dat) = Dat::open(&arch) else { return Vec::new() };
-    let prefix = if inner.is_empty() { String::new() } else { format!("{}/", inner.to_lowercase()) };
+    let norm_inner = norm(&inner);
+    let prefix_parts: Vec<String> = if norm_inner.is_empty() { Vec::new() } else { norm_inner.split('/').map(str::to_lowercase).collect() };
     let mut v = Vec::new();
     for e in &dat.entries {
-        if prefix.is_empty() || e.path.to_lowercase().starts_with(&prefix) {
-            let rel = &e.path[prefix.len()..];
-            let mut full = arch.clone();
-            for c in e.path.split('/') {
-                full.push(c);
+        let rel = if prefix_parts.is_empty() {
+            e.path.as_str()
+        } else {
+            let mut rest = e.path.as_str();
+            let mut matched = true;
+            for part in &prefix_parts {
+                let Some((head, tail)) = rest.split_once('/') else {
+                    matched = false;
+                    break;
+                };
+                if head.to_lowercase() != *part {
+                    matched = false;
+                    break;
+                }
+                rest = tail;
             }
-            v.push((full, PathBuf::from(rel.replace('/', std::path::MAIN_SEPARATOR_STR))));
+            if !matched || rest.is_empty() {
+                continue;
+            }
+            rest
+        };
+        let mut full = arch.clone();
+        for c in e.path.split('/') {
+            full.push(c);
         }
+        v.push((full, PathBuf::from(rel.replace('/', std::path::MAIN_SEPARATOR_STR))));
     }
     v
 }
@@ -282,7 +302,7 @@ impl Dat {
         // Le verrou global ne sert qu'à trouver (ou créer) la case de l'archive ; l'analyse se fait hors de lui. Plusieurs threads qui
         // ouvrent la même archive en même temps ne la lisent qu'une fois, et une archive modifiée sur le disque est relue.
         let cell = {
-            let mut c = cache().lock().unwrap();
+            let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
             match c.get(path) {
                 Some(slot) if slot.stamp == st => slot.cell.clone(),
                 _ => {
@@ -294,7 +314,14 @@ impl Dat {
         };
         match cell.get_or_init(|| Dat::parse(path).map(Arc::new).map_err(|e| e.to_string())) {
             Ok(d) => Ok(d.clone()),
-            Err(e) => Err(anyhow!("{e}")),
+            Err(e) => {
+                // Ne pas garder en cache une erreur potentiellement transitoire.
+                let mut c = cache().lock().unwrap_or_else(|e| e.into_inner());
+                if c.get(path).is_some_and(|s| Arc::ptr_eq(&s.cell, &cell)) {
+                    c.remove(path);
+                }
+                Err(anyhow!("{e}"))
+            }
         }
     }
 
@@ -357,8 +384,10 @@ impl Dat {
             f.read_exact(&mut tail)?;
             let total = u32::from_le_bytes(tail[24..28].try_into().unwrap()) as u64;
             if &tail[16..20] == b"1TAD" && total >= 32 && total <= len {
+                let idx_len = total - 28;
+                check_size(idx_len)?;
                 f.seek(SeekFrom::Start(len - total))?;
-                let mut index = vec![0u8; (total - 28) as usize];
+                let mut index = alloc(idx_len as usize)?;
                 f.read_exact(&mut index)?;
                 let entries = parse_troika(&index)?;
                 return Ok(Dat::build(path, DatKind::Troika, entries));
@@ -371,9 +400,10 @@ impl Dat {
         let tree_size = u32::from_le_bytes(foot[0..4].try_into().unwrap()) as u64;
         let data_size = u32::from_le_bytes(foot[4..8].try_into().unwrap()) as u64;
         if data_size == len && tree_size + 8 <= len && tree_size >= 4 {
+            check_size(tree_size)?;
             let base = len - data_size;
             f.seek(SeekFrom::Start(len - 8 - tree_size))?;
-            let mut tree = vec![0u8; tree_size as usize];
+            let mut tree = alloc(tree_size as usize)?;
             f.read_exact(&mut tree)?;
             let entries = parse_dat2(&tree, base)?;
             return Ok(Dat::build(path, DatKind::Dat2, entries));
@@ -381,8 +411,9 @@ impl Dat {
         // DAT1 : en-tête gros-boutiste ; l'index est en tête de fichier, on lit de plus en plus large jusqu'à pouvoir l'analyser.
         let mut size = (1u64 << 20).min(len);
         loop {
+            check_size(size)?;
             f.seek(SeekFrom::Start(0))?;
-            let mut head = vec![0u8; size as usize];
+            let mut head = alloc(size as usize)?;
             f.read_exact(&mut head)?;
             match parse_dat1(&head) {
                 Ok(entries) => return Ok(Dat::build(path, DatKind::Dat1, entries)),
@@ -445,7 +476,7 @@ impl Dat {
         let cap = (e.size as usize).min(64 << 20);
         f.seek(SeekFrom::Start(e.offset))?;
         match self.kind {
-            DatKind::Zip | DatKind::SevenZ => self.read_archive(idx),
+            DatKind::Zip | DatKind::SevenZ => unreachable!(),
             DatKind::Troika => {
                 if e.flags == 2 {
                     let mut packed = alloc(fits(e.packed)?)?;
@@ -476,28 +507,31 @@ impl Dat {
                     0x10 => {
                         let mut packed = alloc(fits(e.packed)?)?;
                         f.read_exact(&mut packed)?;
+                        let limit = (e.size as usize).max(packed.len().saturating_mul(2)).min(MAX_ENTRY as usize);
                         let mut out = Vec::with_capacity(cap);
-                        lzss(&packed, &mut out);
+                        lzss_bounded(&packed, &mut out, limit)?;
                         Ok(out)
                     }
                     0x40 => {
                         let mut raw = alloc(fits(e.packed)?)?;
                         f.read_exact(&mut raw)?;
+                        let max_out = e.size as usize;
                         let mut out = Vec::with_capacity(cap);
                         let mut i = 0usize;
-                        while i + 2 <= raw.len() && out.len() < e.size as usize {
+                        while i + 2 <= raw.len() && out.len() < max_out {
                             let b = u16::from_be_bytes([raw[i], raw[i + 1]]);
                             i += 2;
                             let (n, stored) = ((b & 0x7FFF) as usize, b & 0x8000 != 0);
                             let end = (i + n).min(raw.len());
                             if stored {
-                                out.extend_from_slice(&raw[i..end]);
+                                let take = (end - i).min(max_out - out.len());
+                                out.extend_from_slice(&raw[i..i + take]);
                             } else {
-                                lzss(&raw[i..end], &mut out);
+                                lzss_bounded(&raw[i..end], &mut out, max_out)?;
                             }
                             i = end;
                         }
-                        out.truncate(e.size as usize);
+                        out.truncate(max_out);
                         Ok(out)
                     }
                     k => bail!("type de compression DAT1 inconnu ({k:#X})"),
@@ -510,30 +544,37 @@ impl Dat {
 /// LZSS de Fallout 1 : anneau de 4096 octets rempli d'espaces, écriture à partir de 4078,
 /// octet de contrôle lu du bit de poids faible vers le fort (1 = octet brut, 0 = référence sur 2 octets).
 pub fn lzss(src: &[u8], out: &mut Vec<u8>) {
+    let _ = lzss_bounded(src, out, usize::MAX);
+}
+
+fn lzss_bounded(src: &[u8], out: &mut Vec<u8>, max_len: usize) -> Result<()> {
     let mut ring = [0x20u8; 4096];
     let mut r = 4078usize;
     let mut i = 0usize;
-    while i < src.len() {
+    while i < src.len() && out.len() < max_len {
         let flags = src[i];
         i += 1;
         for bit in 0..8 {
-            if i >= src.len() {
-                return;
+            if i >= src.len() || out.len() >= max_len {
+                return Ok(());
             }
             if flags >> bit & 1 == 1 {
                 let c = src[i];
                 i += 1;
+                out.try_reserve(1).map_err(|_| anyhow!("mémoire insuffisante pendant la décompression LZSS"))?;
                 out.push(c);
                 ring[r] = c;
                 r = (r + 1) & 0xFFF;
             } else {
                 if i + 1 >= src.len() {
-                    return;
+                    return Ok(());
                 }
                 let (b1, b2) = (src[i] as usize, src[i + 1] as usize);
                 i += 2;
                 let off = b1 | ((b2 & 0xF0) << 4);
-                for k in 0..(b2 & 0x0F) + 3 {
+                let run = ((b2 & 0x0F) + 3).min(max_len - out.len());
+                out.try_reserve(run).map_err(|_| anyhow!("mémoire insuffisante pendant la décompression LZSS"))?;
+                for k in 0..run {
                     let c = ring[(off + k) & 0xFFF];
                     out.push(c);
                     ring[r] = c;
@@ -542,6 +583,7 @@ pub fn lzss(src: &[u8], out: &mut Vec<u8>) {
             }
         }
     }
+    Ok(())
 }
 
 /// Compresseur LZSS minimal (octets bruts uniquement) : sert aux tests.
@@ -663,17 +705,21 @@ fn parse_dat2(tree: &[u8], base: u64) -> Result<Vec<DatEntry>> {
         Ok(u32::from_le_bytes(b.try_into().unwrap()))
     };
     let count = rd32(&mut p)? as usize;
-    let mut v = Vec::with_capacity(count.min(1_000_000));
+    let mut v = Vec::with_capacity(count.min(tree.len() / 17));
     for _ in 0..count {
         let nl = rd32(&mut p)? as usize;
-        let name = tree.get(p..p + nl).ok_or_else(|| anyhow!("arbre tronqué"))?;
-        p += nl;
+        let end = p.checked_add(nl).ok_or_else(|| anyhow!("arbre tronqué"))?;
+        let name = tree.get(p..end).ok_or_else(|| anyhow!("arbre tronqué"))?;
+        p = end;
         let comp = *tree.get(p).ok_or_else(|| anyhow!("arbre tronqué"))?;
         p += 1;
         let size = rd32(&mut p)?;
         let packed = rd32(&mut p)?;
         let offset = rd32(&mut p)?;
-        v.push(DatEntry { path: norm(&String::from_utf8_lossy(name)), flags: comp as u32, offset: base + offset as u64, size: size as u64, packed: packed as u64 });
+        let path = norm(&String::from_utf8_lossy(name));
+        if !path.is_empty() {
+            v.push(DatEntry { path, flags: comp as u32, offset: base + offset as u64, size: size as u64, packed: packed as u64 });
+        }
     }
     Ok(v)
 }
@@ -701,6 +747,9 @@ fn parse_dat1(d: &[u8]) -> Result<Vec<DatEntry>> {
     let mut v = Vec::new();
     for dn in &names {
         let nfiles = rd32(&mut p)? as usize;
+        if p.checked_add(12).is_none_or(|e| e > d.len()) {
+            bail!("tronqué");
+        }
         p += 12; // allocation, taille des métadonnées, horodatage
         if nfiles > 5_000_000 {
             bail!("nombre de fichiers invalide");
@@ -711,13 +760,15 @@ fn parse_dat1(d: &[u8]) -> Result<Vec<DatEntry>> {
             p += 1;
             let n = d.get(p..p + l).ok_or_else(|| anyhow!("tronqué"))?;
             p += l;
-            let name = String::from_utf8_lossy(n).to_string();
+            let name = norm(&String::from_utf8_lossy(n));
             let flags = rd32(&mut p)?;
             let offset = rd32(&mut p)?;
             let size = rd32(&mut p)?;
             let packed = rd32(&mut p)?;
-            let path = if dir.is_empty() { norm(&name) } else { format!("{dir}/{}", norm(&name)) };
-            v.push(DatEntry { path, flags, offset: offset as u64, size: size as u64, packed: packed as u64 });
+            if !name.is_empty() {
+                let path = if dir.is_empty() { name } else { format!("{dir}/{name}") };
+                v.push(DatEntry { path, flags, offset: offset as u64, size: size as u64, packed: packed as u64 });
+            }
         }
     }
     Ok(v)

@@ -56,9 +56,11 @@ pub type Progress = Arc<AtomicU32>;
 fn read_file(path: &Path, progress: &Progress, span: u32) -> Result<Vec<u8>> {
     let err = |e: std::io::Error| anyhow!("{}: {e}", path.display());
     let mut f = std::fs::File::open(path).map_err(err)?;
-    let total = f.metadata().map_err(err)?.len() as usize;
-    let mut data = Vec::with_capacity(total);
-    let mut chunk = vec![0u8; 8 << 20];
+    let total_u64 = f.metadata().map_err(err)?.len();
+    let total = usize::try_from(total_u64).map_err(|_| anyhow!("{}: fichier trop volumineux", path.display()))?;
+    let mut data = Vec::new();
+    data.try_reserve_exact(total).map_err(|_| anyhow!("{}: mémoire insuffisante ({total} octets)", path.display()))?;
+    let mut chunk = vec![0u8; total.clamp(4096, 8 << 20)];
     loop {
         let n = f.read(&mut chunk).map_err(err)?;
         if n == 0 {
@@ -117,9 +119,9 @@ pub fn load_with_progress(path: &Path, mode: ChannelMode, progress: &Progress) -
             Ok(Loaded { kind, pcm: Some(Pcm { samples: Arc::new(m.samples), channels: m.channels, rate: m.rate }), video: None, info, warning: None, size, sha256 })
         }
         Kind::Mve => {
-            let m = Mve::parse(data)?;
+            let mut m = Mve::parse(data)?;
             info.push(("format", "Interplay MVE".to_string()));
-            let pcm = m.audio.as_ref().map(|a| Pcm { samples: Arc::new(a.samples.clone()), channels: a.channels, rate: a.rate });
+            let pcm = m.audio.take().map(|a| Pcm { samples: Arc::new(a.samples), channels: a.channels, rate: a.rate });
             let warning = m.warning.clone();
             Ok(Loaded { kind, pcm, video: Some(Arc::new(Video::Mve(m))), info, warning, size, sha256 })
         }

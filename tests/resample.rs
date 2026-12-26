@@ -53,3 +53,12 @@ fn same_rate_is_a_copy() {
     let x: Vec<i16> = (0..100).collect();
     assert_eq!(resample_i16(&x, 1, 22050, 22050), x);
 }
+
+#[test]
+fn unaligned_stereo_and_extreme_ratio_do_not_panic_or_oom() {
+    let odd = vec![100i16, -100, 200];
+    let y = resample_i16(&odd, 2, 44100, 22050);
+    assert_eq!(y.len() % 2, 0);
+    let tiny = resample_channel(&[1000.0; 16], 768_000, 1);
+    assert!(!tiny.is_empty());
+}

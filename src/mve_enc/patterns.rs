@@ -303,56 +303,50 @@ pub(super) fn p_sixteen(f: &[u8], w: usize, bx: usize, by: usize) -> Option<(u8,
 }
 
 pub(super) fn p_four_scaled(f: &[u8], w: usize, bx: usize, by: usize) -> Option<(u8, Vec<u8>)> {
+    let mut colors = collect(f, w, bx, by, 8, 8, 4)?;
+    colors.sort_unstable();
     // 2x2
-    if let Some(mut colors) = collect(f, w, bx, by, 8, 8, 4) {
-        let ok = (0..8).step_by(2).all(|y| {
-            (0..8).step_by(2).all(|x| {
-                let c = px(f, w, bx + x, by + y);
-                px(f, w, bx + x + 1, by + y) == c && px(f, w, bx + x, by + y + 1) == c && px(f, w, bx + x + 1, by + y + 1) == c
-            })
-        });
-        if ok {
-            colors.sort_unstable();
-            ensure_greater(&mut colors, 2, 3);
-            let mut flags = 0u32;
-            for y in [6, 4, 2, 0] {
-                for x in [6, 4, 2, 0] {
-                    flags <<= 2;
-                    flags |= find_index(&colors, px(f, w, bx + x, by + y)) as u32;
-                }
+    let ok_2x2 = (0..8).step_by(2).all(|y| {
+        (0..8).step_by(2).all(|x| {
+            let c = px(f, w, bx + x, by + y);
+            px(f, w, bx + x + 1, by + y) == c && px(f, w, bx + x, by + y + 1) == c && px(f, w, bx + x + 1, by + y + 1) == c
+        })
+    });
+    if ok_2x2 {
+        ensure_greater(&mut colors, 2, 3);
+        let mut flags = 0u32;
+        for y in [6, 4, 2, 0] {
+            for x in [6, 4, 2, 0] {
+                flags <<= 2;
+                flags |= find_index(&colors, px(f, w, bx + x, by + y)) as u32;
             }
-            let mut d = colors.clone();
-            d.extend(flags.to_le_bytes());
-            return Some((FOUR_COLOR, d));
         }
+        let mut d = colors;
+        d.extend(flags.to_le_bytes());
+        return Some((FOUR_COLOR, d));
     }
     // paires horizontales
-    if let Some(mut colors) = collect(f, w, bx, by, 8, 8, 4) {
-        let ok = (0..8).all(|y| (0..8).step_by(2).all(|x| px(f, w, bx + x, by + y) == px(f, w, bx + x + 1, by + y)));
-        if ok {
-            colors.sort_unstable();
-            ensure_greater(&mut colors, 0, 1);
-            if colors[2] > colors[3] {
-                colors.swap(2, 3);
-            }
-            let mut flags = 0u64;
-            for y in (0..8).rev() {
-                for x in [6, 4, 2, 0] {
-                    flags <<= 2;
-                    flags |= find_index(&colors, px(f, w, bx + x, by + y));
-                }
-            }
-            let mut d = colors.clone();
-            d.extend(flags.to_le_bytes());
-            return Some((FOUR_COLOR, d));
+    let ok_h = (0..8).all(|y| (0..8).step_by(2).all(|x| px(f, w, bx + x, by + y) == px(f, w, bx + x + 1, by + y)));
+    if ok_h {
+        ensure_greater(&mut colors, 0, 1);
+        if colors[2] > colors[3] {
+            colors.swap(2, 3);
         }
+        let mut flags = 0u64;
+        for y in (0..8).rev() {
+            for x in [6, 4, 2, 0] {
+                flags <<= 2;
+                flags |= find_index(&colors, px(f, w, bx + x, by + y));
+            }
+        }
+        let mut d = colors;
+        d.extend(flags.to_le_bytes());
+        return Some((FOUR_COLOR, d));
     }
     // paires verticales
-    let mut colors = collect(f, w, bx, by, 8, 8, 4)?;
     if !(0..8).step_by(2).all(|y| (0..8).all(|x| px(f, w, bx + x, by + y) == px(f, w, bx + x, by + y + 1))) {
         return None;
     }
-    colors.sort_unstable();
     ensure_greater(&mut colors, 0, 1);
     ensure_greater(&mut colors, 2, 3);
     let mut flags = 0u64;
@@ -362,7 +356,7 @@ pub(super) fn p_four_scaled(f: &[u8], w: usize, bx: usize, by: usize) -> Option<
             flags |= find_index(&colors, px(f, w, bx + x, by + y));
         }
     }
-    let mut d = colors.clone();
+    let mut d = colors;
     d.extend(flags.to_le_bytes());
     Some((FOUR_COLOR, d))
 }
@@ -414,13 +408,15 @@ pub(super) fn encode_content(f: &[u8], w: usize, bx: usize, by: usize, ops: &mut
     let mut best: Option<(u8, Vec<u8>)> = None;
     let mut best_size = 64;
     let few = at_most_colors(f, w, bx, by, 4);
-    let list: Vec<Pat> = if few { FEW_COLOR_PATTERNS.iter().chain(PART_PATTERNS.iter()).copied().collect() } else { PART_PATTERNS.to_vec() };
-    for p in list {
-        if let Some((op, data)) = p(f, w, bx, by)
-            && data.len() < best_size
-        {
-            best_size = data.len();
-            best = Some((op, data));
+    let groups: &[&[Pat]] = if few { &[&FEW_COLOR_PATTERNS, &PART_PATTERNS] } else { &[&PART_PATTERNS] };
+    for &group in groups {
+        for &p in group {
+            if let Some((op, data)) = p(f, w, bx, by)
+                && data.len() < best_size
+            {
+                best_size = data.len();
+                best = Some((op, data));
+            }
         }
     }
     match best {

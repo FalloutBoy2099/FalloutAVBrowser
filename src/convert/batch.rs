@@ -43,6 +43,9 @@ pub fn run_batch(b: BatchJob, done: &AtomicUsize, total: &AtomicUsize, cancel: &
             Ok(Some(files)) => written.extend(files),
             Ok(None) => {}
             Err(e) => {
+                if cancel.load(Ordering::Relaxed) {
+                    bail!("{}", tr("c.cancelled"));
+                }
                 failed += 1;
                 if first_error.is_empty() {
                     first_error = format!("{} : {e}", path.display());

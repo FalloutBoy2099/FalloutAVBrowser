@@ -73,7 +73,7 @@ pub(super) fn median_cut(hist: &[u64], max: usize) -> Vec<Rgb> {
 pub(super) fn build_palette(samples: &[Vec<u8>]) -> Vec<Rgb> {
     let mut hist = vec![0u64; 1 << 18];
     for f in samples {
-        for p in f.chunks_exact(4) {
+        for p in f.as_chunks::<4>().0 {
             hist[((p[0] as usize >> 2) << 12) | ((p[1] as usize >> 2) << 6) | (p[2] as usize >> 2)] += 1;
         }
     }

@@ -288,7 +288,7 @@ impl FrameSource for RgbaFrames {
     }
 
     fn rgba(&mut self, i: usize) -> &[u8] {
-        &self.frames[i.min(self.frames.len() - 1)]
+        if self.frames.is_empty() { &[] } else { &self.frames[i.min(self.frames.len() - 1)] }
     }
 
     fn rewind(&mut self) {}

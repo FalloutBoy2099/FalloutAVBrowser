@@ -64,7 +64,7 @@ fn work(video: &Video, ctx: &egui::Context, rx: &Receiver<usize>, tx: &Sender<Fr
         }
         // Retour en arrière (ou saut au-delà de la prochaine image clé) : on repart d'une image clé.
         let key = video.key_before(target);
-        if dec.position() > target + 1 || key > dec.position() {
+        if dec.position() > target.saturating_add(1) || key > dec.position() {
             dec.seek_to(key);
         }
         let mut changed = false;
