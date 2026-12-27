@@ -1,5 +1,4 @@
-//! Opérations sur le fichier affiché : copie, déplacement et renommage. Un `.PAL` du même nom (la palette d'un FRM) suit
-//! le fichier, pour que l'image garde ses couleurs.
+//! Opérations sur le fichier affiché : copie, déplacement et renommage.
 
 use crate::dat;
 use anyhow::{Result, anyhow, bail};
@@ -46,14 +45,6 @@ pub fn free_path(dir: &Path, name: &str) -> PathBuf {
     (2..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|p| !p.exists()).unwrap()
 }
 
-/// Le `.PAL` du même nom que `path`, s'il existe sur le disque.
-fn sibling_pal(path: &Path) -> Option<PathBuf> {
-    if path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("pal")) {
-        return None;
-    }
-    ["pal", "PAL", "Pal"].iter().map(|e| path.with_extension(e)).find(|p| p.is_file())
-}
-
 fn file_name(path: &Path) -> Result<String> {
     path.file_name().map(|n| n.to_string_lossy().to_string()).ok_or_else(|| anyhow!("{} : nom de fichier invalide", path.display()))
 }
@@ -70,10 +61,6 @@ pub fn copy_to(src: &Path, dir: &Path) -> Result<PathBuf> {
         return Ok(dest);
     }
     std::fs::copy(src, &dest).map_err(|e| anyhow!("{} : {e}", dest.display()))?;
-    if let Some(pal) = sibling_pal(src) {
-        // La palette suit l'image sous le même nom, même si l'image a dû être renommée.
-        let _ = std::fs::copy(&pal, dest.with_extension(pal.extension().unwrap_or_default()));
-    }
     Ok(dest)
 }
 
@@ -90,24 +77,11 @@ pub fn move_to(src: &Path, dir: &Path) -> Result<PathBuf> {
         bail!("le fichier est déjà dans ce dossier");
     }
     let dest = free_path(dir, &file_name(src)?);
-    let pal = sibling_pal(src);
     if std::fs::rename(src, &dest).is_ok() {
-        if let Some(pal) = pal {
-            let target = dest.with_extension(pal.extension().unwrap_or_default());
-            if std::fs::rename(&pal, &target).is_err() && std::fs::copy(&pal, &target).is_ok() {
-                let _ = std::fs::remove_file(&pal);
-            }
-        }
         return Ok(dest);
     }
     std::fs::copy(src, &dest).map_err(|e| anyhow!("{} : {e}", dest.display()))?;
     std::fs::remove_file(src).map_err(|e| anyhow!("{} : {e}", src.display()))?;
-    if let Some(pal) = pal {
-        let target = dest.with_extension(pal.extension().unwrap_or_default());
-        if std::fs::copy(&pal, &target).is_ok() {
-            let _ = std::fs::remove_file(&pal);
-        }
-    }
     Ok(dest)
 }
 
@@ -125,11 +99,5 @@ pub fn rename(src: &Path, new_name: &str) -> Result<PathBuf> {
         bail!("un fichier nommé « {new_name} » existe déjà");
     }
     std::fs::rename(src, &dest).map_err(|e| anyhow!("{} : {e}", dest.display()))?;
-    if let Some(pal) = sibling_pal(src) {
-        let target = dest.with_extension(pal.extension().unwrap_or_default());
-        if !target.exists() {
-            let _ = std::fs::rename(pal, target);
-        }
-    }
     Ok(dest)
 }

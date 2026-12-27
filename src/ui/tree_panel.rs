@@ -43,8 +43,7 @@ impl App {
         let (click, action) = self.tree_rows(ui);
         if let Some(a) = action {
             self.apply_tree_action(a);
-        }
-        if let Some(c) = click {
+        } else if let Some(c) = click {
             self.click_row(&ctx, c);
         }
     }
@@ -220,7 +219,7 @@ impl App {
     }
 
     fn click_row(&mut self, ctx: &egui::Context, click: RowClick) {
-        let row = self.tree.rows[click.index].clone();
+        let Some(row) = self.tree.rows.get(click.index).cloned() else { return };
         match row.kind {
             RowKind::Dir { .. } if click.on_arrow => self.tree.toggle(&row.path),
             RowKind::Dir { .. } => self.open_dir(ctx, &row.path, false),

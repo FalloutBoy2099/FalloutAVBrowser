@@ -22,24 +22,13 @@ p.fps=Fotogramas por segundo
 p.duration=Duración
 c.format=Formato de destino
 c.quality=Calidad
-c.frames=Animación / direcciones
+c.frames=Fotogramas
 c.out_dir=Carpeta de salida
 c.choose=Elegir…
 c.start=Convertir
 c.cancel=Cancelar
 about.formats=Formatos admitidos
 about.keys_title=Atajos de teclado
-
-
-
-
-
-
-
-
-
-
-
 
 c.name=Nombre del archivo
 c.out_source=Carpeta de origen
@@ -95,7 +84,7 @@ c.close=Cerrar
 av.about_based=Decodificador ACM portado de libacm.
 av.about_keys=Espacio: reproducir / pausa\nIzquierda / Derecha: saltar 5 s\nArriba / Abajo, Re Pág / Av Pág: archivo anterior / siguiente\nInicio / Fin: primer / último archivo\nF: ajustar   + / −: zoom   Intro: 100 %\nT: árbol de carpetas   I: propiedades   F5: actualizar\nCtrl+N / Ctrl+O / Ctrl+D: abrir   Ctrl+L: carpeta actual\nF11: pantalla completa
 av.assoc_audio=Asociar archivos de audio (.acm)
-av.assoc_video=Asociar archivos de vídeo (.mve, .bik)
+av.assoc_video=Asociar archivos de vídeo (.mve, .bik, .fmv)
 av.audio_track=Pista de audio
 av.auto_next=Reproducir automáticamente el archivo siguiente
 av.auto_short=Auto-siguiente
@@ -161,7 +150,7 @@ t.sha_copied=SHA-256 copiado: abra otro archivo para comparar
 t.sha_diff=Distinto de {name}
 t.sha_same=Idéntico a {name}
 t.sha_stop=Detener la comparación
-av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  DAT / ZIP / 7z
+av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  FMV  ·  DAT / ZIP / 7z
 av.line_color=Color de la línea
 av.show_transport=Mostrar la barra de progreso de audio
 t.collapse_all=Contraer todos los hijos

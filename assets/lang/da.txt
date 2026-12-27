@@ -22,24 +22,13 @@ p.fps=Billeder pr. sekund
 p.duration=Varighed
 c.format=Målformat
 c.quality=Kvalitet
-c.frames=Animation / retninger
+c.frames=Billeder
 c.out_dir=Udmappe
 c.choose=Vælg…
 c.start=Konvertér
 c.cancel=Annullér
 about.formats=Understøttede formater
 about.keys_title=Tastaturgenveje
-
-
-
-
-
-
-
-
-
-
-
 
 c.name=Filnavn
 c.out_source=Kildemappe
@@ -95,7 +84,7 @@ c.close=Luk
 av.about_based=ACM-dekoderen er overført fra libacm.
 av.about_keys=Mellemrum: afspil / pause\nVenstre / Højre: spol 5 s\nOp / Ned, Page Up / Page Down: forrige / næste fil\nHome / End: første / sidste fil\nF: tilpas   + / −: zoom   Enter: 100 %\nT: mappetræ   I: egenskaber   F5: opdater\nCtrl+N / Ctrl+O / Ctrl+D: åbn   Ctrl+L: aktuel mappe\nF11: fuld skærm
 av.assoc_audio=Tilknyt lydfiler (.acm)
-av.assoc_video=Tilknyt videofiler (.mve, .bik)
+av.assoc_video=Tilknyt videofiler (.mve, .bik, .fmv)
 av.audio_track=Lydspor
 av.auto_next=Afspil næste fil automatisk
 av.auto_short=Auto-næste
@@ -161,7 +150,7 @@ t.sha_copied=SHA-256 kopieret: åbn en anden fil for at sammenligne
 t.sha_diff=Forskellig fra {name}
 t.sha_same=Identisk med {name}
 t.sha_stop=Stop sammenligning
-av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  DAT / ZIP / 7z
+av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  FMV  ·  DAT / ZIP / 7z
 av.line_color=Farve på linjen
 av.show_transport=Vis lydens statuslinje
 t.collapse_all=Skjul alle underelementer

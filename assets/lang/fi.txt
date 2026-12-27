@@ -22,24 +22,13 @@ p.fps=Ruutua sekunnissa
 p.duration=Kesto
 c.format=Kohdemuoto
 c.quality=Laatu
-c.frames=Animaatio / suunnat
+c.frames=Kuvat
 c.out_dir=Tulostekansio
 c.choose=Valitse…
 c.start=Muunna
 c.cancel=Peruuta
 about.formats=Tuetut muodot
 about.keys_title=Pikanäppäimet
-
-
-
-
-
-
-
-
-
-
-
 
 c.name=Tiedostonimi
 c.out_source=Lähdekansio
@@ -95,7 +84,7 @@ c.close=Sulje
 av.about_based=ACM-dekooderi on portattu libacm-kirjastosta.
 av.about_keys=Välilyönti: toista / tauko\nVasen / Oikea: siirry 5 s\nYlös / Alas, Page Up / Page Down: edellinen / seuraava tiedosto\nHome / End: ensimmäinen / viimeinen tiedosto\nF: sovita   + / −: zoomaus   Enter: 100 %\nT: kansiopuu   I: ominaisuudet   F5: päivitä\nCtrl+N / Ctrl+O / Ctrl+D: avaa   Ctrl+L: nykyinen kansio\nF11: koko näyttö
 av.assoc_audio=Liitä äänitiedostot (.acm)
-av.assoc_video=Liitä videotiedostot (.mve, .bik)
+av.assoc_video=Liitä videotiedostot (.mve, .bik, .fmv)
 av.audio_track=Äänipuoli
 av.auto_next=Toista seuraava tiedosto automaattisesti
 av.auto_short=Seuraava autom.
@@ -161,7 +150,7 @@ t.sha_copied=SHA-256 kopioitu: avaa toinen tiedosto vertailua varten
 t.sha_diff=Eroaa tiedostosta {name}
 t.sha_same=Identtinen tiedoston {name} kanssa
 t.sha_stop=Lopeta vertailu
-av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  DAT / ZIP / 7z
+av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  FMV  ·  DAT / ZIP / 7z
 av.line_color=Viivan väri
 av.show_transport=Näytä äänen edistymispalkki
 t.collapse_all=Tiivistä kaikki alikohteet

@@ -12,6 +12,7 @@ Archives (`.dat`, `.zip`, `.7z`) are browsed like folders, and files are played 
 | ACM | Interplay audio: Fallout 1/2 music, sounds and speech (also the `WAVC` variant) | play, convert, **write** (stereo for music, mono or "fake stereo" for speech) |
 | MVE | Interplay MVE video, 8-bit (Fallout cut-scenes), with its PCM / DPCM sound | play, convert, **write** (lossless, in the format read by Fallout 2 CE) |
 | BIK | Bink 1 video (Arcanum, Temple of Elemental Evil), revisions f, g, h, i and k, with its audio (DCT and RDFT) | play, convert |
+| FMV | Atomsky `FMV1` video (*Fallout Yesterday*): RGB24/RGBA32 & INDEXED8 (dirty rects or tiled + scanline filter), Zlib / Zstd GOPs, FLAC or PCM16 audio | play, convert |
 | MP3 | Arcanum / ToEE speech and music | play, convert |
 | WAV | PCM 8, 16, 24 and 32-bit, 32-bit float | play, convert |
 
@@ -39,7 +40,7 @@ Notes:
   full amplitude is reproduced with about 10 dB signal-to-noise for its first ~1500 samples (the end is faded out; the
   original recordings start gently). Resampling uses a windowed-sinc low-pass filter (no aliasing when lowering the rate).
 * **View menu**: *Auto-play video / audio* start playback when a file is shown; *Show compatible videos / audio* list the
-  video (MVE, BIK) and audio (ACM, WAV, MP3) files in the tree.
+  video (MVE, BIK, FMV) and audio (ACM, WAV, MP3) files in the tree.
 
 * **ACM channels.** The channel count in the header of Fallout's ACM files is not reliable (sounds and speech say
   "stereo" but are mono). *Automatic* mode (Navigation → *ACM channels*) plays a file as stereo when it lies in a `music`
@@ -81,11 +82,12 @@ an item of an archive → *Extract…* copies it to a folder you choose.
   move to…, rename… | convert file… | copy all the information as text, JSON or XML, copy the SHA-256.
   Copy the SHA-256 of a file, then open another one: the panel tells you whether the two are identical; the cross stops the
   comparison.
-* **Convert file…** (File menu, Ctrl+E): a modal window. Audio: WAV 8-bit, 16-bit or 32-bit float, or raw 16-bit PCM, with
-  sample rate, channels (mono / stereo), peak normalisation to -1 dB and a start / end range. Video: the current frame as
-  PNG, or a PNG sequence (first / last frame, one frame out of N), or the audio track. Any file can also be copied as is
-  (which extracts it from an archive). Output folder = source folder, last folder used or a folder you pick; a progress bar
-  and a cancel button; no existing file is ever overwritten (`name (2).wav`).
+* **Convert file…** (File menu, Ctrl+E): a modal window. Audio: WAV 8-bit, 16-bit or 32-bit float, raw 16-bit PCM, ACM
+  (stereo, mono, fake stereo), or MP3 / OGG Vorbis / FLAC (via external `ffmpeg`), with sample rate, channels (mono / stereo),
+  peak normalisation to -1 dB and a start / end range. Video: Interplay MVE, modern video containers/codecs (via `ffmpeg`),
+  the current frame as PNG, a PNG sequence (first / last frame, one frame out of N), or the audio track. Any file can also be
+  copied as is (which extracts it from an archive). Output folder = source folder, last folder used or a folder you pick; a
+  progress bar and a cancel button; no existing file is ever overwritten (`name (2).wav`).
 * **Menus**: *File* (open folder / file / archive, refresh, convert, open with the default program, exit), *View* (panels,
   full screen, waveform colour, remembered window size and position), *Navigation* (current folder, file sort order, mouse
   side buttons = previous / next file or play-pause / next file, ACM channels), *Language* and *Help* (associate audio /
@@ -110,8 +112,8 @@ fallout_av_browser [path]                                  # opens the GUI (file
 fallout_av_browser --info <file>                           # format, duration, sample rate, channels, video size
 fallout_av_browser --ls <archive> [filter]                 # list the files of an archive (.dat, .zip, .7z)
 fallout_av_browser --wav <file> <out.wav>                  # audio of a file as 16-bit WAV
-fallout_av_browser --frame <file.mve|bik> <n> <out.png>    # frame n (from 0) as PNG
-fallout_av_browser --convert <file> <wav16|wav8|f32|raw|frame|seq|orig> <folder> [rate] [channels] [normalize 0|1]
+fallout_av_browser --frame <file.mve|bik|fmv> <n> <out.png> # frame n (from 0) as PNG
+fallout_av_browser --convert <file> <wav16|wav8|f32|raw|mp3|ogg|flac|acm|acm-mono|acm-fake|video|mve|frame|seq|orig> <folder> [rate] [channels] [normalize 0|1]
 ```
 
 A file inside an archive is addressed like a normal path: `D:\Fallout2\master.dat\art\cuts\afailed.mve`,

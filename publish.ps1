@@ -153,8 +153,15 @@ function New-ZipPackage {
 }
 
 # ------------------------------------------------------------------ main
-$publish = Join-Path $PSScriptRoot $OutDir
-if ($Clean -and (Test-Path $publish)) { Remove-Item $publish -Recurse -Force }
+$publish = if ([System.IO.Path]::IsPathRooted($OutDir)) { $OutDir } else { Join-Path $PSScriptRoot $OutDir }
+$publishFull = [System.IO.Path]::GetFullPath($publish).TrimEnd('\', '/')
+$rootFull = [System.IO.Path]::GetFullPath($PSScriptRoot).TrimEnd('\', '/')
+if ($Clean -and (Test-Path $publish)) {
+    if ($publishFull.Equals($rootFull, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Refusing to clean workspace root ($publishFull)"
+    }
+    Remove-Item $publish -Recurse -Force
+}
 New-Item -ItemType Directory -Force $publish | Out-Null
 
 $results = @()

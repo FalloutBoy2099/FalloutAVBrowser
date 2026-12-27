@@ -27,9 +27,15 @@ pub fn encode_rgba(w: u32, h: u32, rgba: &[u8]) -> Vec<u8> {
     let row_bytes = (w as usize).saturating_mul(4);
     let mut raw = Vec::with_capacity(row_bytes.saturating_add(1).saturating_mul(h as usize));
     if row_bytes > 0 {
+        let mut written = 0usize;
         for row in rgba.chunks_exact(row_bytes).take(h as usize) {
             raw.push(0);
             raw.extend_from_slice(row);
+            written += 1;
+        }
+        for _ in written..h as usize {
+            raw.push(0);
+            raw.resize(raw.len() + row_bytes, 0);
         }
     }
     let mut z = ZlibEncoder::new(Vec::new(), Compression::fast());

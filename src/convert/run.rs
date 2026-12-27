@@ -173,10 +173,15 @@ pub fn run(job: Job, done: &AtomicUsize, total: &AtomicUsize, cancel: &AtomicBoo
                 if cancel.load(Ordering::Relaxed) {
                     bail!("{}", tr("c.cancelled"));
                 }
+                let mut eof = false;
                 while dec.position() <= idx {
                     if !dec.step(&v) {
+                        eof = true;
                         break;
                     }
+                }
+                if eof && dec.position() <= idx {
+                    break;
                 }
                 let png = crate::png::encode_rgba(v.width() as u32, v.height() as u32, &dec.rgba());
                 let file = format!("{}_{:05}.png", job.name, idx + 1);
@@ -304,10 +309,9 @@ pub(super) fn encode_video(job: &Job, ext: &str, done: &AtomicUsize, total: &Ato
     // Audio : tout le fichier, tel quel.
     let wav = match job.source.pcm.as_ref().filter(|p| p.frames() > 0) {
         Some(p) => {
-            let (samples, ch, rate) = process_audio(p, &ConvSettings::default(), 0.0, 0.0);
             let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
             let path = std::env::temp_dir().join(format!("favb_{}_{nanos}.wav", std::process::id()));
-            std::fs::write(&path, crate::wav::encode(&samples, ch, rate))?;
+            std::fs::write(&path, crate::wav::encode(&p.samples, p.channels, p.rate))?;
             Some(TempFile(path))
         }
         None => None,

@@ -22,24 +22,13 @@ p.fps=Кадров в секунду
 p.duration=Длительность
 c.format=Целевой формат
 c.quality=Качество
-c.frames=Анимация / направления
+c.frames=Кадры
 c.out_dir=Папка вывода
 c.choose=Выбрать…
 c.start=Конвертировать
 c.cancel=Отмена
 about.formats=Поддерживаемые форматы
 about.keys_title=Сочетания клавиш
-
-
-
-
-
-
-
-
-
-
-
 
 c.name=Имя файла
 c.out_source=Папка источника
@@ -95,7 +84,7 @@ c.close=Закрыть
 av.about_based=Декодер ACM портирован из libacm.
 av.about_keys=Пробел: воспроизведение / пауза\nВлево / Вправо: перемотка на 5 с\nВверх / Вниз, Page Up / Page Down: предыдущий / следующий файл\nHome / End: первый / последний файл\nF: по размеру окна   + / −: масштаб   Enter: 100 %\nT: дерево папок   I: свойства   F5: обновить\nCtrl+N / Ctrl+O / Ctrl+D: открыть   Ctrl+L: текущая папка\nF11: полный экран
 av.assoc_audio=Связать аудиофайлы (.acm)
-av.assoc_video=Связать видеофайлы (.mve, .bik)
+av.assoc_video=Связать видеофайлы (.mve, .bik, .fmv)
 av.audio_track=Звуковая дорожка
 av.auto_next=Автоматически воспроизводить следующий файл
 av.auto_short=Автодалее
@@ -161,7 +150,7 @@ t.sha_copied=SHA-256 скопирован: откройте другой фай�
 t.sha_diff=Отличается от {name}
 t.sha_same=Совпадает с {name}
 t.sha_stop=Остановить сравнение
-av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  DAT / ZIP / 7z
+av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  FMV  ·  DAT / ZIP / 7z
 av.line_color=Цвет линии
 av.show_transport=Показывать полосу прогресса звука
 t.collapse_all=Свернуть все вложенные

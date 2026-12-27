@@ -29,8 +29,12 @@ pub fn decode(d: &[u8]) -> Result<Wav> {
         let end = body.saturating_add(len).min(d.len());
         if id == b"fmt " && end - body >= 16 {
             let mut tag = u16le(d, body);
-            if tag == 0xFFFE && end - body >= 40 {
-                tag = u16le(d, body + 24);
+            if tag == 0xFFFE {
+                if end - body >= 40 {
+                    tag = u16le(d, body + 24);
+                } else {
+                    bail!("bloc fmt WAVE_FORMAT_EXTENSIBLE tronqué");
+                }
             }
             fmt = Some((tag, u16le(d, body + 2), u32le(d, body + 4), u16le(d, body + 14)));
         } else if id == b"data" {
@@ -51,10 +55,10 @@ pub fn decode(d: &[u8]) -> Result<Wav> {
     }
     let limit = crate::audio::MAX_SAMPLES;
     let mut samples: Vec<i16> = match (tag, bits) {
-        (1 | 0xFFFE, 8) => data.iter().take(limit).map(|&v| ((v as i16) - 128) << 8).collect(),
-        (1 | 0xFFFE, 16) => data.as_chunks::<2>().0.iter().take(limit).map(|&c| i16::from_le_bytes(c)).collect(),
-        (1 | 0xFFFE, 24) => data.as_chunks::<3>().0.iter().take(limit).map(|c| i16::from_le_bytes([c[1], c[2]])).collect(),
-        (1 | 0xFFFE, 32) => data.as_chunks::<4>().0.iter().take(limit).map(|c| i16::from_le_bytes([c[2], c[3]])).collect(),
+        (1, 8) => data.iter().take(limit).map(|&v| ((v as i16) - 128) << 8).collect(),
+        (1, 16) => data.as_chunks::<2>().0.iter().take(limit).map(|&c| i16::from_le_bytes(c)).collect(),
+        (1, 24) => data.as_chunks::<3>().0.iter().take(limit).map(|c| i16::from_le_bytes([c[1], c[2]])).collect(),
+        (1, 32) => data.as_chunks::<4>().0.iter().take(limit).map(|c| i16::from_le_bytes([c[2], c[3]])).collect(),
         (3, 32) => data.as_chunks::<4>().0.iter().take(limit).map(|&c| (f32::from_le_bytes(c).clamp(-1.0, 1.0) * 32767.0) as i16).collect(),
         _ => bail!("format WAV non pris en charge (tag {tag}, {bits} bits)"),
     };

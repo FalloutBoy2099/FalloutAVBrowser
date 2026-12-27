@@ -332,6 +332,7 @@ impl Tree {
     pub fn reveal_dir(&mut self, dir: &Path) {
         let mut chain: Vec<PathBuf> = dir.ancestors().map(|p| p.to_path_buf()).collect();
         chain.reverse();
+        let mut canonical = dir.to_path_buf();
         for p in &chain {
             if p.as_os_str().is_empty() {
                 continue;
@@ -339,9 +340,10 @@ impl Tree {
             if let Some(n) = Self::find_mut(&mut self.roots, p) {
                 n.load();
                 n.expanded = true;
+                canonical = n.path.clone();
             }
         }
-        self.selected_dir = Some(dir.to_path_buf());
+        self.selected_dir = Some(canonical);
         self.rebuild();
     }
 
@@ -354,11 +356,13 @@ impl Tree {
     }
 
     pub fn select_dir(&mut self, path: &Path) {
+        let mut canonical = path.to_path_buf();
         if let Some(n) = Self::find_mut(&mut self.roots, path) {
             n.load();
             n.expanded = true;
+            canonical = n.path.clone();
         }
-        self.selected_dir = Some(path.to_path_buf());
+        self.selected_dir = Some(canonical);
         self.rebuild();
     }
 
@@ -391,7 +395,7 @@ impl Tree {
                 for c in &n.children {
                     walk(c, depth + 1, sel, rows, view);
                 }
-                if sel.as_deref() == Some(n.path.as_path()) {
+                if sel.as_deref().is_some_and(|s| path_eq(s, &n.path)) {
                     for f in ordered_files(&n.files, view.0, view.1, view.2, view.3) {
                         rows.push(Row { archive: false, depth: depth + 1, kind: RowKind::File, path: f.path.clone(), name: f.name.clone() });
                     }
@@ -407,16 +411,19 @@ impl Tree {
 }
 
 impl DirNode {
-    /// Compte les sous-dossiers (récursivement, en chargeant le contenu) en s'arrêtant au-delà de `limit`.
-    fn count_dirs(&mut self, limit: usize, acc: &mut usize) {
+    /// Compte les sous-dossiers (récursivement, en chargeant le contenu) en s'arrêtant au-delà de `limit` ou de `deadline`.
+    fn count_dirs(&mut self, limit: usize, acc: &mut usize, deadline: std::time::Instant) {
         self.load();
         for c in &mut self.children {
+            if c.archive {
+                continue;
+            }
             *acc += 1;
-            if *acc > limit {
+            if *acc > limit || std::time::Instant::now() > deadline {
                 return;
             }
-            c.count_dirs(limit, acc);
-            if *acc > limit {
+            c.count_dirs(limit, acc, deadline);
+            if *acc > limit || std::time::Instant::now() > deadline {
                 return;
             }
         }
@@ -426,6 +433,9 @@ impl DirNode {
         self.load();
         self.expanded = true;
         for c in &mut self.children {
+            if c.archive {
+                continue;
+            }
             // Plafond de dossiers et de temps : la lecture a lieu dans le thread de l'interface (disque lent, dossier réseau).
             if *budget == 0 || std::time::Instant::now() > deadline {
                 return;
@@ -444,10 +454,10 @@ impl DirNode {
 
     /// Replie tout ce qui n'est ni un ancêtre, ni l'élément `target`, ni l'un de ses descendants.
     fn collapse_others(&mut self, target: &Path) {
-        if self.path == target || self.path.starts_with(target) {
+        if path_eq(&self.path, target) || path_starts_with(&self.path, target) {
             return; // l'élément et ses descendants gardent leur état
         }
-        if target.starts_with(&self.path) {
+        if path_starts_with(target, &self.path) {
             for c in &mut self.children {
                 c.collapse_others(target); // ancêtre : reste déplié
             }
@@ -461,8 +471,9 @@ impl Tree {
     /// Nombre de sous-dossiers de `path` (plafonné à `limit + 1`).
     pub fn count_dirs(&mut self, path: &Path, limit: usize) -> usize {
         let mut n = 0;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_millis(500);
         if let Some(node) = Self::find_mut(&mut self.roots, path) {
-            node.count_dirs(limit, &mut n);
+            node.count_dirs(limit, &mut n, deadline);
         }
         n
     }

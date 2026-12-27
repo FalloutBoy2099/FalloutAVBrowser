@@ -22,24 +22,13 @@ p.fps=Snímků za sekundu
 p.duration=Délka
 c.format=Cílový formát
 c.quality=Kvalita
-c.frames=Animace / směry
+c.frames=Snímky
 c.out_dir=Výstupní složka
 c.choose=Vybrat…
 c.start=Převést
 c.cancel=Zrušit
 about.formats=Podporované formáty
 about.keys_title=Klávesové zkratky
-
-
-
-
-
-
-
-
-
-
-
 
 c.name=Název souboru
 c.out_source=Zdrojová složka
@@ -95,7 +84,7 @@ c.close=Zavřít
 av.about_based=Dekodér ACM je portován z libacm.
 av.about_keys=Mezerník: přehrát / pozastavit\nVlevo / Vpravo: posun o 5 s\nNahoru / Dolů, Page Up / Page Down: předchozí / další soubor\nHome / End: první / poslední soubor\nF: přizpůsobit   + / −: zoom   Enter: 100 %\nT: strom složek   I: vlastnosti   F5: obnovit\nCtrl+N / Ctrl+O / Ctrl+D: otevřít   Ctrl+L: aktuální složka\nF11: celá obrazovka
 av.assoc_audio=Přiřadit zvukové soubory (.acm)
-av.assoc_video=Přiřadit video soubory (.mve, .bik)
+av.assoc_video=Přiřadit video soubory (.mve, .bik, .fmv)
 av.audio_track=Zvuková stopa
 av.auto_next=Automaticky přehrát další soubor
 av.auto_short=Auto další
@@ -161,7 +150,7 @@ t.sha_copied=SHA-256 zkopírováno: otevřete jiný soubor pro porovnání
 t.sha_diff=Liší se od {name}
 t.sha_same=Shodné s {name}
 t.sha_stop=Ukončit porovnávání
-av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  DAT / ZIP / 7z
+av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  FMV  ·  DAT / ZIP / 7z
 av.line_color=Barva čáry
 av.show_transport=Zobrazit panel průběhu zvuku
 t.collapse_all=Sbalit všechny potomky

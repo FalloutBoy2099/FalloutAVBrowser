@@ -20,12 +20,13 @@ impl App {
         if ctx.egui_wants_keyboard_input() {
             return;
         }
-        if self.type_in_tree(ctx) {
+        let (cmd, alt) = ctx.input(|i| (i.modifiers.command, i.modifiers.alt));
+        if !alt && self.type_in_tree(ctx) {
             return;
         }
-        if ctx.input(|i| i.modifiers.command) {
+        if cmd {
             self.ctrl_shortcuts(ctx);
-        } else {
+        } else if !alt {
             self.plain_shortcuts(ctx);
         }
     }

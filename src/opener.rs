@@ -2,6 +2,18 @@
 
 use std::path::{Path, PathBuf};
 
+fn temp_dir() -> PathBuf {
+    std::env::temp_dir().join(format!("FalloutAVBrowser-{}", std::process::id()))
+}
+
+/// Supprime les fichiers temporaires extraits d'archives pendant cette session.
+pub fn cleanup_temp() {
+    let dir = temp_dir();
+    if dir.is_dir() {
+        let _ = std::fs::remove_dir_all(dir);
+    }
+}
+
 /// Pour un fichier situé dans une archive .DAT, on l'extrait d'abord dans un dossier temporaire propre au processus.
 fn real_path(path: &Path) -> Result<PathBuf, String> {
     if crate::dat::is_virtual(path) {
@@ -9,10 +21,10 @@ fn real_path(path: &Path) -> Result<PathBuf, String> {
             return Err("format non pris en charge pour l'ouverture depuis une archive".to_string());
         }
         let data = crate::dat::read_any(path).map_err(|e| e.to_string())?;
-        let name = path.file_name().ok_or("nom de fichier invalide")?;
-        let dir = std::env::temp_dir().join(format!("FalloutAVBrowser-{}", std::process::id()));
+        let name = path.file_name().ok_or("nom de fichier invalide")?.to_string_lossy();
+        let dir = temp_dir();
         std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-        let out = dir.join(name);
+        let out = crate::fileops::free_path(&dir, &name);
         std::fs::write(&out, data).map_err(|e| e.to_string())?;
         Ok(out)
     } else {

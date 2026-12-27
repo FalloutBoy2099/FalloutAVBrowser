@@ -22,24 +22,13 @@ p.fps=Cadre pe secundă
 p.duration=Durată
 c.format=Format țintă
 c.quality=Calitate
-c.frames=Animație / direcții
+c.frames=Cadre
 c.out_dir=Folder de ieșire
 c.choose=Alege…
 c.start=Convertește
 c.cancel=Anulează
 about.formats=Formate acceptate
 about.keys_title=Scurtături de tastatură
-
-
-
-
-
-
-
-
-
-
-
 
 c.name=Nume fișier
 c.out_source=Folderul sursă
@@ -95,7 +84,7 @@ c.close=Închide
 av.about_based=Decodorul ACM este portat din libacm.
 av.about_keys=Spațiu: redare / pauză\nStânga / Dreapta: salt de 5 s\nSus / Jos, Page Up / Page Down: fișierul anterior / următor\nHome / End: primul / ultimul fișier\nF: potrivire   + / −: zoom   Enter: 100 %\nT: arborele de foldere   I: proprietăți   F5: reîmprospătare\nCtrl+N / Ctrl+O / Ctrl+D: deschidere   Ctrl+L: folderul curent\nF11: ecran complet
 av.assoc_audio=Asociază fișierele audio (.acm)
-av.assoc_video=Asociază fișierele video (.mve, .bik)
+av.assoc_video=Asociază fișierele video (.mve, .bik, .fmv)
 av.audio_track=Pistă audio
 av.auto_next=Redă automat fișierul următor
 av.auto_short=Următorul auto
@@ -161,7 +150,7 @@ t.sha_copied=SHA-256 copiat: deschideți alt fișier pentru comparare
 t.sha_diff=Diferit de {name}
 t.sha_same=Identic cu {name}
 t.sha_stop=Oprește compararea
-av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  DAT / ZIP / 7z
+av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  FMV  ·  DAT / ZIP / 7z
 av.line_color=Culoarea liniei
 av.show_transport=Afișează bara de progres audio
 t.collapse_all=Restrânge toți descendenții

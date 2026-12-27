@@ -4,9 +4,9 @@
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::sync::{Arc, Mutex};
 
-/// Nombre maximal d'échantillons (toutes pistes confondues) qu'un fichier peut produire : environ 25 minutes en stéréo 44,1 kHz.
+/// Nombre maximal d'échantillons (toutes pistes confondues) qu'un fichier peut produire : environ 46 minutes en stéréo 48 kHz (512 Mio).
 /// Un fichier piégé ne doit pas pouvoir exiger des dizaines de gigaoctets de mémoire.
-pub const MAX_SAMPLES: usize = 1 << 27;
+pub const MAX_SAMPLES: usize = 1 << 28;
 
 /// Nombre maximal de pixels d'une image vidéo (4096 x 4096).
 pub const MAX_PIXELS: usize = 4096 * 4096;

@@ -264,6 +264,9 @@ pub fn encode(samples: &[i16], rate: u32, channels: u16, header_channels: u16, s
     if samples.is_empty() {
         bail!("aucun échantillon");
     }
+    if !(4096..=65535).contains(&rate) {
+        bail!("fréquence ACM hors limites ({rate} Hz ; 4096 à 65535 Hz)");
+    }
     if lossless {
         return encode_linear(samples, rate, header_channels, cancel);
     }

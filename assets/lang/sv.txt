@@ -22,24 +22,13 @@ p.fps=Bildrutor per sekund
 p.duration=Varaktighet
 c.format=Målformat
 c.quality=Kvalitet
-c.frames=Animation / riktningar
+c.frames=Bildrutor
 c.out_dir=Utmapp
 c.choose=Välj…
 c.start=Konvertera
 c.cancel=Avbryt
 about.formats=Format som stöds
 about.keys_title=Kortkommandon
-
-
-
-
-
-
-
-
-
-
-
 
 c.name=Filnamn
 c.out_source=Källmapp
@@ -95,7 +84,7 @@ c.close=Stäng
 av.about_based=ACM-avkodaren är portad från libacm.
 av.about_keys=Blanksteg: spela / paus\nVänster / Höger: hoppa 5 s\nUpp / Ner, Page Up / Page Down: föregående / nästa fil\nHome / End: första / sista filen\nF: anpassa   + / −: zoom   Enter: 100 %\nT: mappträd   I: egenskaper   F5: uppdatera\nCtrl+N / Ctrl+O / Ctrl+D: öppna   Ctrl+L: aktuell mapp\nF11: helskärm
 av.assoc_audio=Associera ljudfiler (.acm)
-av.assoc_video=Associera videofiler (.mve, .bik)
+av.assoc_video=Associera videofiler (.mve, .bik, .fmv)
 av.audio_track=Ljudspår
 av.auto_next=Spela nästa fil automatiskt
 av.auto_short=Auto-nästa
@@ -161,7 +150,7 @@ t.sha_copied=SHA-256 kopierat: öppna en annan fil för att jämföra
 t.sha_diff=Skiljer sig från {name}
 t.sha_same=Identisk med {name}
 t.sha_stop=Avsluta jämförelsen
-av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  DAT / ZIP / 7z
+av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  FMV  ·  DAT / ZIP / 7z
 av.line_color=Färg på linjen
 av.show_transport=Visa ljudets förloppsfält
 t.collapse_all=Dölj alla underobjekt

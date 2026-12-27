@@ -22,7 +22,11 @@ impl App {
         let resp = ui.allocate_rect(rect, Sense::click_and_drag());
         ui.painter().rect_filled(rect, 0.0, ui.visuals().extreme_bg_color);
         if let Some(e) = &self.error {
-            ui.painter().text(rect.center(), Align2::CENTER_CENTER, e, FontId::proportional(15.0), ui.visuals().error_fg_color);
+            let mut job = egui::text::LayoutJob::simple(e.clone(), FontId::proportional(15.0), ui.visuals().error_fg_color, (rect.width() - 40.0).max(100.0));
+            job.halign = egui::Align::Center;
+            let galley = ui.painter().layout_job(job);
+            let pos = rect.center() - galley.rect.center().to_vec2();
+            ui.painter_at(rect).galley(pos, galley, ui.visuals().error_fg_color);
             return;
         }
         if self.loading {
@@ -97,6 +101,8 @@ impl App {
             }
         }
         if resp.double_clicked() {
+            // Le premier clic du double-clic a déjà basculé la lecture : on rétablit son état.
+            ev.toggle_play = true;
             if self.fit {
                 ev.actual_size = true;
             } else {

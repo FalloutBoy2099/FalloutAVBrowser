@@ -10,6 +10,8 @@ pub enum Kind {
     Mve,
     /// Vidéo Bink (Arcanum).
     Bik,
+    /// Vidéo Atomsky FMV1 (Fallout Yesterday).
+    Fmv,
     /// MP3 (sons d'Arcanum et musiques de mods).
     Mp3,
     /// WAV PCM (Arcanum et sons extraits).
@@ -28,6 +30,8 @@ pub fn kind_of(p: &Path) -> Option<Kind> {
         Some(Kind::Mp3)
     } else if ext.eq_ignore_ascii_case("bik") {
         Some(Kind::Bik)
+    } else if ext.eq_ignore_ascii_case("fmv") {
+        Some(Kind::Fmv)
     } else {
         None
     }
@@ -35,7 +39,7 @@ pub fn kind_of(p: &Path) -> Option<Kind> {
 
 impl Kind {
     pub fn is_video(self) -> bool {
-        matches!(self, Kind::Mve | Kind::Bik)
+        matches!(self, Kind::Mve | Kind::Bik | Kind::Fmv)
     }
 }
 

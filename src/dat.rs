@@ -426,7 +426,7 @@ impl Dat {
     /// Lecture d'une entrée de ZIP ou de 7z (lecteur ouvert à la première demande).
     fn read_archive(&self, idx: usize) -> Result<Vec<u8>> {
         let e = &self.entries[idx];
-        let mut guard = self.handle.lock().unwrap();
+        let mut guard = self.handle.lock().unwrap_or_else(|e| e.into_inner());
         if guard.is_none() {
             *guard = Some(match self.kind {
                 DatKind::Zip => {
@@ -489,11 +489,14 @@ impl Dat {
                 }
             }
             DatKind::Dat2 => {
+                if e.flags == 0 {
+                    let len = if e.size > 0 { e.size } else { e.packed };
+                    let mut out = alloc(fits(len)?)?;
+                    f.read_exact(&mut out)?;
+                    return Ok(out);
+                }
                 let mut packed = alloc(fits(e.packed)?)?;
                 f.read_exact(&mut packed)?;
-                if e.flags == 0 {
-                    return Ok(packed);
-                }
                 read_all(flate2::read::ZlibDecoder::new(&packed[..]), e.size).map_err(|e| anyhow!("zlib : {e}"))
             }
             DatKind::Dat1 => {
@@ -507,7 +510,7 @@ impl Dat {
                     0x10 => {
                         let mut packed = alloc(fits(e.packed)?)?;
                         f.read_exact(&mut packed)?;
-                        let limit = (e.size as usize).max(packed.len().saturating_mul(2)).min(MAX_ENTRY as usize);
+                        let limit = (e.size as usize).max(packed.len().saturating_mul(2)).min(MAX_ENTRY.min(usize::MAX as u64) as usize);
                         let mut out = Vec::with_capacity(cap);
                         lzss_bounded(&packed, &mut out, limit)?;
                         Ok(out)
@@ -683,7 +686,8 @@ fn parse_zip(path: &Path) -> Result<Vec<DatEntry>> {
 
 /// Index d'une archive 7z : les fichiers, par numéro d'ordre (stocké dans `offset`).
 fn parse_sevenz(path: &Path) -> Result<Vec<DatEntry>> {
-    let r = sevenz_rust2::ArchiveReader::open(path, sevenz_rust2::Password::empty()).map_err(|e| anyhow!("{} : archive 7z illisible ({e})", path.display()))?;
+    let f = open_shared(path).map_err(|e| anyhow!("{} : {e}", path.display()))?;
+    let r = sevenz_rust2::ArchiveReader::new(f, sevenz_rust2::Password::empty()).map_err(|e| anyhow!("{} : archive 7z illisible ({e})", path.display()))?;
     let mut v = Vec::new();
     for (i, f) in r.archive().files.iter().enumerate() {
         if f.is_directory || f.is_anti_item {

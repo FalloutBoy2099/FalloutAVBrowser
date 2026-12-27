@@ -41,8 +41,11 @@ impl ConvertUi {
         self.frame_step = 1;
         self.batch = None;
         self.mve_audio = None;
-        self.ffmpeg = ffmpeg::find(self.s.ffmpeg.as_deref());
-        self.encoders = None;
+        let new_ffmpeg = ffmpeg::find(self.s.ffmpeg.as_deref());
+        if new_ffmpeg != self.ffmpeg {
+            self.ffmpeg = new_ffmpeg;
+            self.encoders = None;
+        }
         if !src.targets().contains(&self.s.target) {
             self.s.target = if src.has_video() { Target::Video } else { src.targets()[0] };
         }
@@ -308,30 +311,32 @@ impl ConvertUi {
                     }
                     if self.s.target.is_audio() {
                         let (rate_src, ch_src) = src.pcm.as_ref().filter(|_| src.batch.is_none()).map_or((0, 0), |p| (p.rate, p.channels));
+                        let rate_src_label = if rate_src > 0 { format!("{} ({rate_src} Hz)", tr("c.source")) } else { tr("c.source") };
+                        let ch_src_label = if ch_src > 0 { format!("{} ({ch_src})", tr("c.source")) } else { tr("c.source") };
                         ui.label(tr("av.rate"));
                         egui::ComboBox::from_id_salt("conv_rate")
-                            .selected_text(if self.s.rate == 0 { format!("{} ({rate_src} Hz)", tr("c.source")) } else { format!("{} Hz", self.s.rate) })
+                            .selected_text(if self.s.rate == 0 { rate_src_label.clone() } else { format!("{} Hz", self.s.rate) })
                             .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut self.s.rate, 0, format!("{} ({rate_src} Hz)", tr("c.source")));
+                                ui.selectable_value(&mut self.s.rate, 0, rate_src_label);
                                 for r in [8000u32, 11025, 16000, 22050, 32000, 44100, 48000] {
                                     ui.selectable_value(&mut self.s.rate, r, format!("{r} Hz"));
                                 }
                             });
                         ui.end_row();
                         if !self.s.target.is_acm() {
-                        ui.label(tr("av.channels"));
-                        egui::ComboBox::from_id_salt("conv_channels")
-                            .selected_text(match self.s.channels {
-                                1 => tr("av.mono"),
-                                2 => tr("av.stereo"),
-                                _ => format!("{} ({ch_src})", tr("c.source")),
-                            })
-                            .show_ui(ui, |ui| {
-                                ui.selectable_value(&mut self.s.channels, 0, format!("{} ({ch_src})", tr("c.source")));
-                                ui.selectable_value(&mut self.s.channels, 1, tr("av.mono"));
-                                ui.selectable_value(&mut self.s.channels, 2, tr("av.stereo"));
-                            });
-                        ui.end_row();
+                            ui.label(tr("av.channels"));
+                            egui::ComboBox::from_id_salt("conv_channels")
+                                .selected_text(match self.s.channels {
+                                    1 => tr("av.mono"),
+                                    2 => tr("av.stereo"),
+                                    _ => ch_src_label.clone(),
+                                })
+                                .show_ui(ui, |ui| {
+                                    ui.selectable_value(&mut self.s.channels, 0, ch_src_label);
+                                    ui.selectable_value(&mut self.s.channels, 1, tr("av.mono"));
+                                    ui.selectable_value(&mut self.s.channels, 2, tr("av.stereo"));
+                                });
+                            ui.end_row();
                         }
                         if self.batch.is_none() {
                         ui.label(tr("c.range"));

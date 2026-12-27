@@ -8,7 +8,6 @@ use anyhow::{Result, anyhow, bail};
 const ACM_ID: u32 = 0x032897;
 const WAVC_ID: u32 = 0x564157;
 const MAX_BLOCK_LEN: usize = 1024 * 1024;
-const MAX_SAMPLES: u32 = 1 << 27;
 
 pub struct AcmAudio {
     pub channels: u16,
@@ -334,7 +333,7 @@ pub fn decode(data: &[u8], force_stereo: bool) -> Result<AcmAudio> {
     let lo = hdr(&mut br, 16)?;
     let hi = hdr(&mut br, 16)?;
     let total = lo + (hi << 16);
-    if total == 0 || total > MAX_SAMPLES {
+    if total == 0 || total as usize > crate::audio::MAX_SAMPLES {
         bail!("nombre d'échantillons ACM invalide");
     }
     let header_channels = hdr(&mut br, 16)? as u16;

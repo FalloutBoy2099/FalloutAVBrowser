@@ -3,6 +3,7 @@
 use crate::audio::Pcm;
 use crate::model::{Kind, kind_of};
 use crate::bink::Bink;
+use crate::fmv::Fmv;
 use crate::mve::Mve;
 use crate::video::Video;
 use anyhow::{Result, anyhow};
@@ -79,6 +80,17 @@ pub fn load(path: &Path, mode: ChannelMode) -> Result<Loaded> {
 /// Comme [`load`] ; `progress` reçoit l'avancement : lecture 0-50 %, empreinte 50-85 %, analyse 85-100 %.
 pub fn load_with_progress(path: &Path, mode: ChannelMode, progress: &Progress) -> Result<Loaded> {
     let kind = kind_of(path).ok_or_else(|| anyhow!("format non pris en charge"))?;
+    if kind == Kind::Fmv && crate::dat::split(path).is_none() {
+        // FMV sur disque : lecture à la demande (évite de charger des fichiers de plusieurs Go en RAM).
+        let (sha256, size_u64) = crate::hash::sha256_file_progress(path, |f| progress.store((f * 70.0) as u32, Ordering::Relaxed)).map_err(|e| anyhow!("{}: {e}", path.display()))?;
+        progress.store(75, Ordering::Relaxed);
+        let mut f = Fmv::open_file(path)?;
+        let info = vec![("format", f.format_label())];
+        let pcm = f.audio.take().map(|a| Pcm { samples: Arc::new(a.samples), channels: a.channels, rate: a.rate });
+        let warning = f.warning.clone();
+        progress.store(100, Ordering::Relaxed);
+        return Ok(Loaded { kind, pcm, video: Some(Arc::new(Video::Fmv(f))), info, warning, size: size_u64 as usize, sha256 });
+    }
     let data = if crate::dat::split(path).is_some() { crate::dat::read_any(path)? } else { read_file(path, progress, 50)? };
     let size = data.len();
     let sha256 = crate::hash::sha256_hex_progress(&data, |f| progress.store(50 + (f * 35.0) as u32, Ordering::Relaxed));
@@ -114,7 +126,7 @@ pub fn load_with_progress(path: &Path, mode: ChannelMode, progress: &Progress) -
             Ok(Loaded { kind, pcm: Some(Pcm { samples: Arc::new(w.samples), channels: w.channels, rate: w.rate }), video: None, info, warning: None, size, sha256 })
         }
         Kind::Mp3 => {
-            let m = crate::mp3::decode(&data)?;
+            let m = crate::mp3::decode_owned(data)?;
             info.push(("format", "MP3".to_string()));
             Ok(Loaded { kind, pcm: Some(Pcm { samples: Arc::new(m.samples), channels: m.channels, rate: m.rate }), video: None, info, warning: None, size, sha256 })
         }
@@ -131,6 +143,13 @@ pub fn load_with_progress(path: &Path, mode: ChannelMode, progress: &Progress) -
             let pcm = b.audio.take().map(|a| Pcm { samples: Arc::new(a.samples), channels: a.channels, rate: a.rate });
             let warning = b.warning.clone();
             Ok(Loaded { kind, pcm, video: Some(Arc::new(Video::Bink(b))), info, warning, size, sha256 })
+        }
+        Kind::Fmv => {
+            let mut f = Fmv::parse(data)?;
+            info.push(("format", f.format_label()));
+            let pcm = f.audio.take().map(|a| Pcm { samples: Arc::new(a.samples), channels: a.channels, rate: a.rate });
+            let warning = f.warning.clone();
+            Ok(Loaded { kind, pcm, video: Some(Arc::new(Video::Fmv(f))), info, warning, size, sha256 })
         }
     }
 }

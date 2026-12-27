@@ -15,6 +15,7 @@ pub mod dat;
 pub mod dialog;
 pub mod ffmpeg;
 pub mod fileops;
+pub mod fmv;
 pub mod i18n;
 pub mod icon;
 pub mod hash;

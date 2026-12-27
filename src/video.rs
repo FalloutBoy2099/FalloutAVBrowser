@@ -1,11 +1,13 @@
-//! Vidéos prises en charge (MVE, Bink) derrière une interface commune.
+//! Vidéos prises en charge (MVE, Bink, FMV) derrière une interface commune.
 
 use crate::bink::{Bink, BinkDecoder};
+use crate::fmv::{Fmv, FmvDecoder};
 use crate::mve::{Mve, MveDecoder};
 
 pub enum Video {
     Mve(Mve),
     Bink(Bink),
+    Fmv(Fmv),
 }
 
 impl Video {
@@ -13,6 +15,7 @@ impl Video {
         match self {
             Video::Mve(m) => m.width,
             Video::Bink(b) => b.width,
+            Video::Fmv(f) => f.width,
         }
     }
 
@@ -20,6 +23,7 @@ impl Video {
         match self {
             Video::Mve(m) => m.height,
             Video::Bink(b) => b.height,
+            Video::Fmv(f) => f.height,
         }
     }
 
@@ -27,6 +31,7 @@ impl Video {
         match self {
             Video::Mve(m) => m.frame_count(),
             Video::Bink(b) => b.frame_count(),
+            Video::Fmv(f) => f.frame_count(),
         }
     }
 
@@ -34,6 +39,7 @@ impl Video {
         match self {
             Video::Mve(m) => m.fps(),
             Video::Bink(b) => b.fps(),
+            Video::Fmv(f) => f.fps(),
         }
     }
 
@@ -47,6 +53,7 @@ impl Video {
         match self {
             Video::Mve(_) => 0,
             Video::Bink(b) => b.key_before(target),
+            Video::Fmv(f) => f.key_before(target),
         }
     }
 }
@@ -54,6 +61,7 @@ impl Video {
 pub enum VideoDecoder {
     Mve(MveDecoder),
     Bink(BinkDecoder),
+    Fmv(FmvDecoder),
 }
 
 impl VideoDecoder {
@@ -61,6 +69,7 @@ impl VideoDecoder {
         match v {
             Video::Mve(m) => VideoDecoder::Mve(MveDecoder::new(m)),
             Video::Bink(b) => VideoDecoder::Bink(BinkDecoder::new(b)),
+            Video::Fmv(f) => VideoDecoder::Fmv(FmvDecoder::new(f)),
         }
     }
 
@@ -69,6 +78,7 @@ impl VideoDecoder {
         match self {
             VideoDecoder::Mve(d) => d.position(),
             VideoDecoder::Bink(d) => d.position(),
+            VideoDecoder::Fmv(d) => d.position(),
         }
     }
 
@@ -77,6 +87,7 @@ impl VideoDecoder {
         match self {
             VideoDecoder::Mve(d) => d.reset(),
             VideoDecoder::Bink(d) => d.seek_to(frame),
+            VideoDecoder::Fmv(d) => d.seek_to(frame),
         }
     }
 
@@ -85,6 +96,7 @@ impl VideoDecoder {
         match (self, v) {
             (VideoDecoder::Mve(d), Video::Mve(m)) => d.step(m),
             (VideoDecoder::Bink(d), Video::Bink(b)) => d.step(b),
+            (VideoDecoder::Fmv(d), Video::Fmv(f)) => d.step(f),
             _ => false,
         }
     }
@@ -93,6 +105,7 @@ impl VideoDecoder {
         match self {
             VideoDecoder::Mve(d) => d.rgba(),
             VideoDecoder::Bink(d) => d.rgba(),
+            VideoDecoder::Fmv(d) => d.rgba(),
         }
     }
 }

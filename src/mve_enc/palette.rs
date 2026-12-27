@@ -134,6 +134,9 @@ impl Matcher {
 /// (bandes noires).
 pub(super) fn to_px24(rgba: &[u8], sw: usize, sh: usize, dw: usize, dh: usize, letterbox: bool) -> Vec<u32> {
     let mut out = vec![0u32; dw * dh];
+    if sw == 0 || sh == 0 || rgba.len() < sw.saturating_mul(sh).saturating_mul(4) {
+        return out;
+    }
     let (iw, ih) = if letterbox {
         let k = (dw as f64 / sw as f64).min(dh as f64 / sh as f64);
         (((sw as f64 * k).round() as usize).clamp(1, dw), ((sh as f64 * k).round() as usize).clamp(1, dh))

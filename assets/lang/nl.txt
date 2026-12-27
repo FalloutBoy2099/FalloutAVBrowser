@@ -22,24 +22,13 @@ p.fps=Frames per seconde
 p.duration=Duur
 c.format=Doelindeling
 c.quality=Kwaliteit
-c.frames=Animatie / richtingen
+c.frames=Frames
 c.out_dir=Uitvoermap
 c.choose=Kiezen…
 c.start=Converteren
 c.cancel=Annuleren
 about.formats=Ondersteunde indelingen
 about.keys_title=Sneltoetsen
-
-
-
-
-
-
-
-
-
-
-
 
 c.name=Bestandsnaam
 c.out_source=Bronmap
@@ -95,7 +84,7 @@ c.close=Sluiten
 av.about_based=ACM-decoder overgenomen van libacm.
 av.about_keys=Spatie: afspelen / pauzeren\nLinks / Rechts: 5 s verspringen\nOmhoog / Omlaag, Page Up / Page Down: vorig / volgend bestand\nHome / End: eerste / laatste bestand\nF: aanpassen   + / −: zoomen   Enter: 100 %\nT: mappenboom   I: eigenschappen   F5: vernieuwen\nCtrl+N / Ctrl+O / Ctrl+D: openen   Ctrl+L: huidige map\nF11: volledig scherm
 av.assoc_audio=Audiobestanden koppelen (.acm)
-av.assoc_video=Videobestanden koppelen (.mve, .bik)
+av.assoc_video=Videobestanden koppelen (.mve, .bik, .fmv)
 av.audio_track=Audiospoor
 av.auto_next=Volgend bestand automatisch afspelen
 av.auto_short=Auto-volgende
@@ -161,7 +150,7 @@ t.sha_copied=SHA-256 gekopieerd: open een ander bestand om te vergelijken
 t.sha_diff=Verschilt van {name}
 t.sha_same=Identiek aan {name}
 t.sha_stop=Vergelijking stoppen
-av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  DAT / ZIP / 7z
+av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  FMV  ·  DAT / ZIP / 7z
 av.line_color=Kleur van de lijn
 av.show_transport=Audiovoortgangsbalk tonen
 t.collapse_all=Alle onderliggende items samenvouwen

@@ -22,24 +22,13 @@ p.fps=Képkocka/másodperc
 p.duration=Időtartam
 c.format=Célformátum
 c.quality=Minőség
-c.frames=Animáció / irányok
+c.frames=Képkockák
 c.out_dir=Célmappa
 c.choose=Választás…
 c.start=Átalakítás
 c.cancel=Mégse
 about.formats=Támogatott formátumok
 about.keys_title=Billentyűparancsok
-
-
-
-
-
-
-
-
-
-
-
 
 c.name=Fájlnév
 c.out_source=Forrásmappa
@@ -95,7 +84,7 @@ c.close=Bezárás
 av.about_based=Az ACM-dekódoló a libacm portja.
 av.about_keys=Szóköz: lejátszás / szünet\nBalra / Jobbra: ugrás 5 mp-et\nFel / Le, Page Up / Page Down: előző / következő fájl\nHome / End: első / utolsó fájl\nF: igazítás   + / −: nagyítás   Enter: 100 %\nT: mappafa   I: tulajdonságok   F5: frissítés\nCtrl+N / Ctrl+O / Ctrl+D: megnyitás   Ctrl+L: aktuális mappa\nF11: teljes képernyő
 av.assoc_audio=Hangfájlok társítása (.acm)
-av.assoc_video=Videófájlok társítása (.mve, .bik)
+av.assoc_video=Videófájlok társítása (.mve, .bik, .fmv)
 av.audio_track=Hangsáv
 av.auto_next=A következő fájl automatikus lejátszása
 av.auto_short=Auto-következő
@@ -161,7 +150,7 @@ t.sha_copied=SHA-256 másolva: nyisson meg egy másik fájlt az összehasonlít�
 t.sha_diff=Eltér a(z) {name} fájltól
 t.sha_same=Megegyezik a(z) {name} fájllal
 t.sha_stop=Összehasonlítás leállítása
-av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  DAT / ZIP / 7z
+av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  FMV  ·  DAT / ZIP / 7z
 av.line_color=A vonal színe
 av.show_transport=Hang előrehaladási sávjának megjelenítése
 t.collapse_all=Összes gyermek összecsukása

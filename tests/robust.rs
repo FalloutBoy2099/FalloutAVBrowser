@@ -100,6 +100,17 @@ fn decode_bink(d: Vec<u8>) {
     }
 }
 
+fn decode_fmv(d: Vec<u8>) {
+    if let Ok(f) = fallout_av_browser::fmv::Fmv::parse(d) {
+        let mut dec = fallout_av_browser::fmv::FmvDecoder::new(&f);
+        let mut n = 0;
+        while dec.step(&f) && n < 150 {
+            let _ = dec.rgba();
+            n += 1;
+        }
+    }
+}
+
 fn open_dat(d: Vec<u8>, tag: String) {
     let p = std::env::temp_dir().join(format!("fav_robust_{tag}.dat"));
     std::fs::write(&p, &d).unwrap();
@@ -135,6 +146,7 @@ fn robust() {
                 "acm" => guarded(20, move || drop(acm::decode(&d, false))),
                 "mve" => guarded(20, move || decode_mve(d)),
                 "bik" => guarded(30, move || decode_bink(d)),
+                "fmv" => guarded(30, move || decode_fmv(d)),
                 "wav" => guarded(20, move || drop(wav::decode(&d))),
                 "mp3" => guarded(20, move || drop(mp3::decode(&d))),
                 _ => guarded(30, move || open_dat(d, tag)),
@@ -186,4 +198,37 @@ fn audit_regressions() {
     let dec = wav::decode(&w).unwrap();
     assert_eq!(dec.samples.len(), 1);
     assert!((dec.samples[0] - 16383).abs() <= 2, "got {}", dec.samples[0]);
+
+    // WAV 8/16/32f aller-retour.
+    let pcm = vec![0i16, 10000, -10000, 32000];
+    assert_eq!(wav::decode(&wav::encode(&pcm, 2, 22050)).unwrap().samples, pcm);
+    assert_eq!(wav::decode(&wav::encode_u8(&pcm, 2, 22050)).unwrap().samples.len(), 4);
+    assert_eq!(wav::decode(&wav::encode_f32(&pcm, 2, 22050)).unwrap().samples.len(), 4);
+
+    // fileops : copy_to / rename / move_to sans toucher à un .pal voisin.
+    let d1 = std::env::temp_dir().join(format!("fav_fops_{}_1", std::process::id()));
+    let d2 = std::env::temp_dir().join(format!("fav_fops_{}_2", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d1);
+    let _ = std::fs::remove_dir_all(&d2);
+    std::fs::create_dir_all(&d1).unwrap();
+    std::fs::create_dir_all(&d2).unwrap();
+    let src = d1.join("clip.mve");
+    let pal = d1.join("clip.pal");
+    std::fs::write(&src, b"mve").unwrap();
+    std::fs::write(&pal, b"pal").unwrap();
+    let copied = fallout_av_browser::fileops::copy_to(&src, &d2).unwrap();
+    assert!(copied.is_file() && !d2.join("clip.pal").exists());
+    let renamed = fallout_av_browser::fileops::rename(&src, "clip2.mve").unwrap();
+    assert!(renamed.is_file() && pal.is_file());
+    let moved = fallout_av_browser::fileops::move_to(&renamed, &d2).unwrap();
+    assert!(moved.is_file() && !renamed.exists() && pal.is_file());
+    let _ = std::fs::remove_dir_all(&d1);
+    let _ = std::fs::remove_dir_all(&d2);
+
+    // CLI --help et option inconnue.
+    assert_eq!(fallout_av_browser::cli::run(&["--help".into()]), 0);
+    assert_eq!(fallout_av_browser::cli::run(&["--unknown".into()]), 1);
+    // Entrée .desktop Linux.
+    let desktop = fallout_av_browser::assoc::desktop_entry(std::path::Path::new("/usr/bin/fallout_av_browser"));
+    assert!(desktop.contains("Name=FalloutAVBrowser"));
 }

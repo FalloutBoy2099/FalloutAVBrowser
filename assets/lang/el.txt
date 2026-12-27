@@ -22,24 +22,13 @@ p.fps=Καρέ ανά δευτερόλεπτο
 p.duration=Διάρκεια
 c.format=Μορφή προορισμού
 c.quality=Ποιότητα
-c.frames=Κίνηση / κατευθύνσεις
+c.frames=Καρέ
 c.out_dir=Φάκελος εξόδου
 c.choose=Επιλογή…
 c.start=Μετατροπή
 c.cancel=Άκυρο
 about.formats=Υποστηριζόμενες μορφές
 about.keys_title=Συντομεύσεις πληκτρολογίου
-
-
-
-
-
-
-
-
-
-
-
 
 c.name=Όνομα αρχείου
 c.out_source=Φάκελος προέλευσης
@@ -95,7 +84,7 @@ c.close=Κλείσιμο
 av.about_based=Ο αποκωδικοποιητής ACM προέρχεται από τη libacm.
 av.about_keys=Διάστημα: αναπαραγωγή / παύση\nΑριστερά / Δεξιά: μετακίνηση 5 δευτ.\nΠάνω / Κάτω, Page Up / Page Down: προηγούμενο / επόμενο αρχείο\nHome / End: πρώτο / τελευταίο αρχείο\nF: προσαρμογή   + / −: ζουμ   Enter: 100 %\nT: δέντρο φακέλων   I: ιδιότητες   F5: ανανέωση\nCtrl+N / Ctrl+O / Ctrl+D: άνοιγμα   Ctrl+L: τρέχων φάκελος\nF11: πλήρης οθόνη
 av.assoc_audio=Συσχέτιση αρχείων ήχου (.acm)
-av.assoc_video=Συσχέτιση αρχείων βίντεο (.mve, .bik)
+av.assoc_video=Συσχέτιση αρχείων βίντεο (.mve, .bik, .fmv)
 av.audio_track=Κομμάτι ήχου
 av.auto_next=Αυτόματη αναπαραγωγή του επόμενου αρχείου
 av.auto_short=Αυτόματο επόμενο
@@ -161,7 +150,7 @@ t.sha_copied=Το SHA-256 αντιγράφηκε: ανοίξτε άλλο αρχ
 t.sha_diff=Διαφέρει από {name}
 t.sha_same=Ίδιο με {name}
 t.sha_stop=Διακοπή σύγκρισης
-av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  DAT / ZIP / 7z
+av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  FMV  ·  DAT / ZIP / 7z
 av.line_color=Χρώμα γραμμής
 av.show_transport=Εμφάνιση γραμμής προόδου ήχου
 t.collapse_all=Σύμπτυξη όλων των απογόνων

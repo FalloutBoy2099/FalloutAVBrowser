@@ -17,14 +17,31 @@ pub struct Mp3 {
 }
 
 pub fn decode(data: &[u8]) -> Result<Mp3> {
-    let mss = MediaSourceStream::new(Box::new(Cursor::new(data.to_vec())), Default::default());
+    decode_ext(data.to_vec(), "mp3", "MP3")
+}
+
+pub fn decode_owned(data: Vec<u8>) -> Result<Mp3> {
+    decode_ext(data, "mp3", "MP3")
+}
+
+/// Décode un flux FLAC en PCM 16 bits entrelacé avec symphonia.
+pub fn decode_flac(data: &[u8]) -> Result<Mp3> {
+    decode_ext(data.to_vec(), "flac", "FLAC")
+}
+
+pub fn decode_flac_owned(data: Vec<u8>) -> Result<Mp3> {
+    decode_ext(data, "flac", "FLAC")
+}
+
+fn decode_ext(data: Vec<u8>, ext: &str, label: &str) -> Result<Mp3> {
+    let mss = MediaSourceStream::new(Box::new(Cursor::new(data)), Default::default());
     let mut hint = Hint::new();
-    hint.with_extension("mp3");
-    let probed = symphonia::default::get_probe().format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default()).map_err(|e| anyhow!("MP3 : {e}"))?;
+    hint.with_extension(ext);
+    let probed = symphonia::default::get_probe().format(&hint, mss, &FormatOptions::default(), &MetadataOptions::default()).map_err(|e| anyhow!("{label} : {e}"))?;
     let mut format = probed.format;
-    let track = format.default_track().ok_or_else(|| anyhow!("MP3 sans piste audio"))?;
+    let track = format.default_track().ok_or_else(|| anyhow!("{label} sans piste audio"))?;
     let id = track.id;
-    let mut dec = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(|e| anyhow!("MP3 : {e}"))?;
+    let mut dec = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(|e| anyhow!("{label} : {e}"))?;
     let (mut channels, mut rate) = (0u16, 0u32);
     let mut samples: Vec<i16> = Vec::new();
     let mut buf: Option<SampleBuffer<i16>> = None;
@@ -61,7 +78,7 @@ pub fn decode(data: &[u8]) -> Result<Mp3> {
         }
     }
     if samples.is_empty() || channels == 0 || rate == 0 {
-        bail!("MP3 vide ou illisible");
+        bail!("{label} vide ou illisible");
     }
     Ok(Mp3 { channels, rate, samples })
 }

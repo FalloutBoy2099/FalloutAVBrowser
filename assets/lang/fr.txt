@@ -22,24 +22,12 @@ p.fps=Images par seconde
 p.duration=Durée
 c.format=Format de sortie
 c.quality=Qualité
-c.frames=Animation / directions
 c.out_dir=Dossier de sortie
 c.choose=Choisir…
 c.start=Convertir
 c.cancel=Annuler
 about.formats=Formats pris en charge
 about.keys_title=Raccourcis clavier
-
-
-
-
-
-
-
-
-
-
-
 
 c.name=Nom du fichier
 c.out_source=Dossier source
@@ -103,9 +91,8 @@ av.loop=Boucle
 av.auto_next=Lire automatiquement le fichier suivant
 av.hint=Ouvrez un dossier ou une archive DAT, ou déposez un fichier ou un dossier ici
 av.no_media=Aucun fichier
-av.export=Exporter le fichier…
 av.assoc_audio=Associer les fichiers audio (.acm)
-av.assoc_video=Associer les fichiers vidéo (.mve, .bik)
+av.assoc_video=Associer les fichiers vidéo (.mve, .bik, .fmv)
 av.xb_file=Fichier précédent / suivant
 av.xb_play=Lecture (pause) / fichier suivant
 av.channels_mode=Canaux des fichiers ACM
@@ -126,7 +113,7 @@ av.stereo=stéréo
 av.frame_now=Image courante
 av.warning=Avertissement
 av.about_based=Décodeur ACM porté de libacm.
-av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  DAT / ZIP / 7z
+av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  FMV  ·  DAT / ZIP / 7z
 av.about_keys=Espace : lecture / pause\nGauche / Droite : avancer / reculer de 5 s\nHaut / Bas, Page préc. / suiv. : fichier précédent / suivant\nDébut / Fin : premier / dernier fichier\nF : ajuster   + / − : zoom   Entrée : 100 %\nT : arborescence   I : propriétés   F5 : recharger\nCtrl+N / Ctrl+O / Ctrl+D : ouvrir   Ctrl+L : dossier courant\nF11 : plein écran
 
 t.refresh=Actualiser

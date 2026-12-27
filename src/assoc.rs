@@ -16,7 +16,11 @@ pub struct FileType {
 }
 
 pub const AUDIO: [FileType; 1] = [FileType { ext: "acm", description: "Interplay ACM audio" }];
-pub const VIDEO: [FileType; 2] = [FileType { ext: "mve", description: "Interplay MVE video" }, FileType { ext: "bik", description: "Bink video" }];
+pub const VIDEO: [FileType; 3] = [
+    FileType { ext: "mve", description: "Interplay MVE video" },
+    FileType { ext: "bik", description: "Bink video" },
+    FileType { ext: "fmv", description: "Atomsky FMV video" },
+];
 
 /// Toutes les extensions gérées (utile pour déclarer les types MIME d'un seul coup).
 pub fn all() -> Vec<FileType> {

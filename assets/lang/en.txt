@@ -22,24 +22,12 @@ p.fps=Frames per second
 p.duration=Duration
 c.format=Target format
 c.quality=Quality
-c.frames=Animation / directions
 c.out_dir=Output folder
 c.choose=Choose…
 c.start=Convert
 c.cancel=Cancel
 about.formats=Supported formats
 about.keys_title=Keyboard shortcuts
-
-
-
-
-
-
-
-
-
-
-
 
 c.name=File name
 c.out_source=Source folder
@@ -103,9 +91,8 @@ av.loop=Loop
 av.auto_next=Play next file automatically
 av.hint=Open a folder or DAT archive, or drop a file or folder here
 av.no_media=No file
-av.export=Export file…
 av.assoc_audio=Associate audio files (.acm)
-av.assoc_video=Associate video files (.mve, .bik)
+av.assoc_video=Associate video files (.mve, .bik, .fmv)
 av.xb_file=Previous / next file
 av.xb_play=Play (pause) / next file
 av.channels_mode=ACM channels
@@ -126,7 +113,7 @@ av.stereo=stereo
 av.frame_now=Current frame
 av.warning=Warning
 av.about_based=ACM decoder ported from libacm.
-av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  DAT / ZIP / 7z
+av.about_formats=ACM  ·  MP3  ·  WAV  ·  MVE  ·  BIK  ·  FMV  ·  DAT / ZIP / 7z
 av.about_keys=Space: play / pause\nLeft / Right: seek 5 s\nUp / Down, Page Up / Page Down: previous / next file\nHome / End: first / last file\nF: fit   + / −: zoom   Enter: 100 %\nT: folder tree   I: properties   F5: reload\nCtrl+N / Ctrl+O / Ctrl+D: open   Ctrl+L: current folder\nF11: full screen
 
 t.refresh=Refresh

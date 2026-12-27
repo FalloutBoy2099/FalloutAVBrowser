@@ -384,6 +384,7 @@ impl App {
         self.tree.rebuild();
         if let Some(dir) = self.tree.selected_dir.clone() {
             self.files = self.tree.files_of(&dir);
+            self.multi.retain(|p| self.files.contains(p));
             self.index = self.wanted.as_ref().and_then(|w| self.files.iter().position(|f| f == w));
         }
     }
@@ -780,7 +781,7 @@ impl App {
     pub(crate) fn pick_folder(&mut self, ctx: &egui::Context) {
         let mut d = rfd::FileDialog::new().set_title(tr("m.open_folder"));
         if let Some(dir) = &self.settings.last_dir {
-            d = d.set_directory(dir);
+            d = d.set_directory(crate::dat::real_parent(dir).unwrap_or_else(|| dir.clone()));
         }
         if let Some(p) = d.pick_folder() {
             self.open_dir(ctx, &p, true);
@@ -789,7 +790,9 @@ impl App {
     }
 
     pub(crate) fn pick_file(&mut self, ctx: &egui::Context) {
-        let mut d = rfd::FileDialog::new().set_title(tr("m.open_file")).add_filter("ACM / MP3 / WAV / MVE / BIK", &["acm", "mp3", "wav", "mve", "bik", "ACM", "MP3", "WAV", "MVE", "BIK"]);
+        let mut d = rfd::FileDialog::new()
+            .set_title(tr("m.open_file"))
+            .add_filter("ACM / MP3 / WAV / MVE / BIK / FMV", &["acm", "mp3", "wav", "mve", "bik", "fmv", "ACM", "MP3", "WAV", "MVE", "BIK", "FMV"]);
         if let Some(dir) = &self.settings.last_dir {
             d = d.set_directory(crate::dat::real_parent(dir).unwrap_or_else(|| dir.clone()));
         }

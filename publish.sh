@@ -25,7 +25,7 @@
 #     CRT and SDK, which are covered by Microsoft's licence). The result cannot be run on the build machine.
 #
 # One-time setup on Debian 13
-#   sudo apt install build-essential pkg-config curl git zip pipx
+#   sudo apt install build-essential pkg-config libasound2-dev curl git zip pipx
 #   curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh      # rustup, not the (too old) Debian rustc
 #   pipx install ziglang && cargo install cargo-zigbuild              # pipx exposes it as `python-zig`: the script detects that
 #   sudo apt install clang lld llvm && cargo install cargo-xwin         # only for the Windows targets
@@ -175,8 +175,14 @@ package() {
 have zip || { echo "zip is required (sudo apt install zip)" >&2; exit 2; }
 have rustup && have cargo || { echo "rustup/cargo not found (see the setup notes at the top of this script)" >&2; exit 2; }
 
-PUBLISH="$PWD/$OUT_DIR"
-[ "$CLEAN" = 1 ] && rm -rf "$PUBLISH"
+case "$OUT_DIR" in
+    /*) PUBLISH="$OUT_DIR" ;;
+    *)  PUBLISH="$PWD/$OUT_DIR" ;;
+esac
+if [ "$CLEAN" = 1 ]; then
+    [ "$(readlink -f "$PUBLISH" 2>/dev/null || echo "$PUBLISH")" = "$PWD" ] && { echo "Refusing to clean workspace root" >&2; exit 2; }
+    rm -rf "$PUBLISH"
+fi
 mkdir -p "$PUBLISH"
 
 declare -a R_PLATFORM R_STATUS R_INFO R_TIME
